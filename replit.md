@@ -24,7 +24,7 @@ app/
     index.tsx          # Dashboard with booking data, countdown, vehicle cards
     explore.tsx        # Route engine with map, detail cards, comparison
     planner.tsx        # Parks & Campgrounds database (browse/search/compare)
-    events.tsx         # Seasonal events calendar
+    events.tsx         # Events & Activities calendar (calendar/category/wildlife views)
     profile.tsx        # User profile & settings
 
 components/
@@ -56,6 +56,7 @@ lib/
   data.ts              # Fleet data (4 vehicles), demo booking/activity generators
   routes-data.ts       # 6 Alaska highway routes with segments, gas, POIs, elevation
   parks-data.ts        # 6 parks, 12 campgrounds with amenities, availability, reviews, match scoring
+  events-data.ts       # 14 events, 4 salmon runs, 5 wildlife seasons (May–Sep 2026)
   query-client.ts      # React Query configuration
 
 constants/
@@ -100,9 +101,24 @@ Features: amenity icons (hookups/dump/wifi/cell/pets/showers/etc), live-feel ava
 - Status tracking: Confirmed → Pickup → On Road → Return → Completed
 - Activity feed with status changes, payments, reminders
 
+## Events & Activities Calendar
+14 events across May–September 2026:
+- **Festivals**: Midnight Sun (Fairbanks, Jun 21), Alaska State Fair (Palmer, Aug 22–Sep 2), Bear Paw (Eagle River, Jul), Girdwood Forest Fair (Jul 4), Talkeetna Bluegrass (Aug)
+- **Fishing**: Seward Silver Salmon Derby (Aug), Homer Jackpot Halibut Derby (all summer)
+- **Wildlife**: Bear viewing (Jul–Sep), Whale watching (May–Sep, Kenai Fjords)
+- **Markets**: Anchorage, Talkeetna, Homer Saturday markets (all summer)
+- **Celebrations**: 4th of July statewide, Summer Solstice
+
+Features: Calendar view (month strip May–Sep), Category view (7 categories), Wildlife view (5 species season cards + salmon run timeline), "Near Your Route" filter, urgency badges (Don't Miss/Popular/All Summer), expandable event cards with tips, route tags.
+
+Salmon Run Calendar: King (June), Sockeye (July), Pink (July), Silver (August) with river locations.
+
+Wildlife Seasons: Whales, Bears, Moose, Eagles, Puffins with month activity bars and best viewing tips.
+
 ## Build Status
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
 - Prompt 3/9: Route Engine + Interactive Map (COMPLETE)
 - Prompt 4/9: Parks & Campgrounds Database (COMPLETE)
-- Prompts 5-9: Future development
+- Prompt 5/9: Events & Activities Calendar (COMPLETE)
+- Prompts 6-9: Future development
