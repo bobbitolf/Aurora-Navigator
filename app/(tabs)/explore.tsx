@@ -8,12 +8,13 @@ import { GlassCard } from "@/components/GlassCard";
 import { RouteMap } from "@/components/RouteMap";
 import { RouteDetailCard } from "@/components/RouteDetailCard";
 import { RouteComparison } from "@/components/RouteComparison";
+import { WeatherAuroraView } from "@/components/WeatherAuroraView";
 import Colors from "@/constants/colors";
 import { ALASKA_ROUTES } from "@/lib/routes-data";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
-type ViewMode = "map" | "list" | "compare";
+type ViewMode = "map" | "list" | "compare" | "weather";
 
 export default function ExploreScreen() {
   const insets = useSafeAreaInsets();
@@ -54,9 +55,9 @@ export default function ExploreScreen() {
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(150).duration(500)} style={styles.viewToggle}>
-          {(["map", "list", "compare"] as ViewMode[]).map((mode) => {
-            const icons = { map: "map-outline", list: "list-outline", compare: "git-compare-outline" };
-            const labels = { map: "Map", list: "Routes", compare: "Compare" };
+          {(["map", "list", "compare", "weather"] as ViewMode[]).map((mode) => {
+            const icons: Record<ViewMode, string> = { map: "map-outline", list: "list-outline", compare: "git-compare-outline", weather: "partly-sunny-outline" };
+            const labels: Record<ViewMode, string> = { map: "Map", list: "Routes", compare: "Compare", weather: "Weather" };
             return (
               <Pressable
                 key={mode}
@@ -65,7 +66,7 @@ export default function ExploreScreen() {
               >
                 <Ionicons
                   name={icons[mode] as any}
-                  size={16}
+                  size={14}
                   color={viewMode === mode ? Colors.auroraGreen : Colors.frost}
                 />
                 <Text style={[styles.toggleLabel, viewMode === mode && styles.toggleLabelActive]}>
@@ -190,6 +191,10 @@ export default function ExploreScreen() {
             </View>
             <RouteComparison routeA={routeA} routeB={routeB} />
           </Animated.View>
+        )}
+
+        {viewMode === "weather" && (
+          <WeatherAuroraView selectedRouteId={selectedRouteId} />
         )}
       </ScrollView>
     </View>

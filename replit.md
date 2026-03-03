@@ -22,7 +22,7 @@ app/
   (tabs)/
     _layout.tsx        # 5-tab navigation (Home, Explore, Planner, Events, Profile)
     index.tsx          # Dashboard with booking data, countdown, vehicle cards
-    explore.tsx        # Route engine with map, detail cards, comparison
+    explore.tsx        # Route engine, map, comparison, weather + aurora tracker
     planner.tsx        # Parks & Campgrounds database (browse/search/compare)
     events.tsx         # Events & Activities calendar (calendar/category/wildlife views)
     profile.tsx        # User profile & settings
@@ -44,6 +44,7 @@ components/
   CampgroundCard.tsx      # Campground card (amenities, availability, match score)
   CampgroundDetail.tsx    # Full campground detail view (stats, amenities, reviews)
   CampgroundComparison.tsx # Side-by-side campground comparison table
+  WeatherAuroraView.tsx   # Weather, Aurora tracker, Daylight hours (3 sub-views)
   ErrorBoundary.tsx       # Error boundary wrapper
   ErrorFallback.tsx       # Error fallback UI
 
@@ -57,6 +58,7 @@ lib/
   routes-data.ts       # 6 Alaska highway routes with segments, gas, POIs, elevation
   parks-data.ts        # 6 parks, 12 campgrounds with amenities, availability, reviews, match scoring
   events-data.ts       # 14 events, 4 salmon runs, 5 wildlife seasons (May–Sep 2026)
+  weather-data.ts      # 6 location forecasts, aurora data, 6 viewing spots, daylight data
   query-client.ts      # React Query configuration
 
 constants/
@@ -115,10 +117,21 @@ Salmon Run Calendar: King (June), Sockeye (July), Pink (July), Silver (August) w
 
 Wildlife Seasons: Whales, Bears, Moose, Eagles, Puffins with month activity bars and best viewing tips.
 
+## Weather + Northern Lights Tracker
+Weather data for 6 locations: Anchorage, Fairbanks, Seward, Homer, Denali Park, Valdez.
+
+3 sub-views in Explore tab:
+- **Weather**: Location cards with current conditions, 7-day forecasts (expandable), sunrise/sunset, daylight hours, RV wind/rain warnings
+- **Aurora**: Animated probability ring (Apple Watch style), KP index gauge with color gradient (0-9 scale), 7-day aurora forecast, best viewing time badge, 6 paved-access viewing spots (Cleary Summit, Murphy Dome, Ester Dome, Hatcher Pass, Turnagain Arm, Broad Pass)
+- **Daylight**: Animated daylight bars for Anchorage & Fairbanks (May–Sep), showing 17-22h of summer light, midnight sun tips
+
+Route-aware filtering: select a route to see weather for locations along that highway.
+
 ## Build Status
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
 - Prompt 3/9: Route Engine + Interactive Map (COMPLETE)
 - Prompt 4/9: Parks & Campgrounds Database (COMPLETE)
 - Prompt 5/9: Events & Activities Calendar (COMPLETE)
-- Prompts 6-9: Future development
+- Prompt 6/9: Weather + Northern Lights Tracker (COMPLETE)
+- Prompts 7-9: Future development
