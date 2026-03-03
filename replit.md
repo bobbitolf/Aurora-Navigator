@@ -23,7 +23,7 @@ app/
     _layout.tsx        # 5-tab navigation (Home, Explore, Planner, Events, Profile)
     index.tsx          # Dashboard with booking data, countdown, vehicle cards
     explore.tsx        # Route engine, map, comparison, weather + aurora tracker
-    planner.tsx        # Parks & Campgrounds database (browse/search/compare)
+    planner.tsx        # Campgrounds + Itinerary builder (top-level toggle)
     events.tsx         # Events & Activities calendar (calendar/category/wildlife views)
     profile.tsx        # User profile & settings
 
@@ -45,6 +45,7 @@ components/
   CampgroundDetail.tsx    # Full campground detail view (stats, amenities, reviews)
   CampgroundComparison.tsx # Side-by-side campground comparison table
   WeatherAuroraView.tsx   # Weather, Aurora tracker, Daylight hours (3 sub-views)
+  ItineraryBuilder.tsx    # Trip planner with 5 pre-built itineraries, day cards, cost breakdown
   ErrorBoundary.tsx       # Error boundary wrapper
   ErrorFallback.tsx       # Error fallback UI
 
@@ -59,6 +60,7 @@ lib/
   parks-data.ts        # 6 parks, 12 campgrounds with amenities, availability, reviews, match scoring
   events-data.ts       # 14 events, 4 salmon runs, 5 wildlife seasons (May–Sep 2026)
   weather-data.ts      # 6 location forecasts, aurora data, 6 viewing spots, daylight data
+  itinerary-data.ts    # 5 pre-built itineraries with day-by-day stops, costs, routes
   query-client.ts      # React Query configuration
 
 constants/
@@ -127,6 +129,18 @@ Weather data for 6 locations: Anchorage, Fairbanks, Seward, Homer, Denali Park, 
 
 Route-aware filtering: select a route to see weather for locations along that highway.
 
+## Trip Planner + Itinerary Builder
+Planner tab now has top-level toggle: Campgrounds | Itineraries.
+
+5 pre-built itineraries:
+- **Classic Denali** (5 days, 720 mi, $905): Anchorage → Talkeetna → Denali → Fairbanks → return
+- **Kenai Explorer** (7 days, 540 mi, $1,140): Anchorage → Seward → Homer → return via Sterling Hwy
+- **The Grand Loop** (14 days, 1,400 mi, $2,650): Full circuit: Glenn → Richardson → Valdez → Seward → Homer → Parks → Denali → Fairbanks
+- **Quick Seward Escape** (3 days, 260 mi, $470): Weekend trip: Seward Hwy → Exit Glacier → Kenai Fjords
+- **Northern Lights Hunter** (5 days, 780 mi, $820): Late Aug–Sep aurora chase: Denali → Fairbanks viewing spots
+
+Each itinerary has: day-by-day cards (expandable), timeline stops with icons, cost breakdown (fuel/camping/activities bar chart), overnight locations, driving distances and times.
+
 ## Build Status
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
@@ -134,4 +148,5 @@ Route-aware filtering: select a route to see weather for locations along that hi
 - Prompt 4/9: Parks & Campgrounds Database (COMPLETE)
 - Prompt 5/9: Events & Activities Calendar (COMPLETE)
 - Prompt 6/9: Weather + Northern Lights Tracker (COMPLETE)
-- Prompts 7-9: Future development
+- Prompt 7/9: Trip Planner + Itinerary Builder (COMPLETE)
+- Prompts 8-9: Future development

@@ -8,12 +8,14 @@ import { GlassCard } from "@/components/GlassCard";
 import { CampgroundCard } from "@/components/CampgroundCard";
 import { CampgroundDetail } from "@/components/CampgroundDetail";
 import { CampgroundComparison } from "@/components/CampgroundComparison";
+import { ItineraryBuilder } from "@/components/ItineraryBuilder";
 import Colors from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { PARKS, CAMPGROUNDS, getCampgroundsByPark, getCampgroundById, getCampgroundsNearRoute, getParkTypeLabel, calculateMatchScore } from "@/lib/parks-data";
 import type { ParkType, Campground } from "@/lib/parks-data";
 import { ALASKA_ROUTES } from "@/lib/routes-data";
 
+type TopView = "campgrounds" | "itineraries";
 type ViewMode = "browse" | "search" | "compare";
 type FilterType = "all" | ParkType | "near_route";
 
@@ -24,6 +26,7 @@ export default function PlannerScreen() {
   const { user } = useAuth();
   const travelStyle = user?.travelStyle || null;
 
+  const [topView, setTopView] = useState<TopView>("campgrounds");
   const [viewMode, setViewMode] = useState<ViewMode>("browse");
   const [searchText, setSearchText] = useState("");
   const [filterType, setFilterType] = useState<FilterType>("all");
@@ -113,12 +116,35 @@ export default function PlannerScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Animated.View entering={FadeInDown.delay(100).duration(600)}>
-          <Text style={styles.pageTitle}>Parks & Campgrounds</Text>
+          <Text style={styles.pageTitle}>Trip Planner</Text>
           <Text style={styles.pageSubtitle}>
-            {CAMPGROUNDS.length} campgrounds across {PARKS.length} parks & areas
+            Plan your Alaska RV adventure
           </Text>
         </Animated.View>
 
+        <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.topToggle}>
+          <Pressable
+            onPress={() => setTopView("campgrounds")}
+            style={[styles.topToggleBtn, topView === "campgrounds" && styles.topToggleBtnActive]}
+          >
+            <Ionicons name="trail-sign-outline" size={16} color={topView === "campgrounds" ? Colors.auroraGreen : Colors.frost} />
+            <Text style={[styles.topToggleLabel, topView === "campgrounds" && styles.topToggleLabelActive]}>Campgrounds</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setTopView("itineraries")}
+            style={[styles.topToggleBtn, topView === "itineraries" && styles.topToggleBtnActive]}
+          >
+            <Ionicons name="map-outline" size={16} color={topView === "itineraries" ? Colors.auroraGreen : Colors.frost} />
+            <Text style={[styles.topToggleLabel, topView === "itineraries" && styles.topToggleLabelActive]}>Itineraries</Text>
+          </Pressable>
+        </Animated.View>
+
+        {topView === "itineraries" && (
+          <ItineraryBuilder />
+        )}
+
+        {topView === "campgrounds" && (
+        <>
         <Animated.View entering={FadeInDown.delay(150).duration(500)} style={styles.viewToggle}>
           {(["browse", "search", "compare"] as ViewMode[]).map((mode) => {
             const icons = { browse: "grid-outline", search: "search-outline", compare: "git-compare-outline" };
@@ -320,6 +346,8 @@ export default function PlannerScreen() {
             <CampgroundComparison campA={campA} campB={campB} travelStyle={travelStyle} />
           </Animated.View>
         )}
+        </>
+        )}
       </ScrollView>
     </View>
   );
@@ -344,6 +372,37 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.frost,
     marginTop: 4,
+  },
+  topToggle: {
+    flexDirection: "row",
+    gap: 6,
+    backgroundColor: Colors.glass,
+    borderRadius: 16,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+  },
+  topToggleBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  topToggleBtnActive: {
+    backgroundColor: Colors.auroraGreen + "15",
+    borderWidth: 1,
+    borderColor: Colors.auroraGreen + "25",
+  },
+  topToggleLabel: {
+    fontFamily: "Outfit_600SemiBold",
+    fontSize: 14,
+    color: Colors.frost,
+  },
+  topToggleLabelActive: {
+    color: Colors.auroraGreen,
   },
   viewToggle: {
     flexDirection: "row",
