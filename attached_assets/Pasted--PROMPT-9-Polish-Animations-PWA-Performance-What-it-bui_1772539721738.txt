@@ -1,0 +1,27 @@
+🔲 PROMPT 9: Polish + Animations + PWA + Performance
+What it builds: Final UI polish pass — micro-interactions on every tap/swipe, page transition refinements, parallax scroll effects. PWA manifest + service worker for offline mode (cached routes + campground data). Push notification system (aurora alerts, trip reminders, event notifications). Image lazy loading + optimization. Lighthouse performance audit fixes. App icon + splash screens. Final QA.
+Key wow: The app feels native — instant transitions, offline works, notifications pop, everything buttery smooth. Production-ready.
+
+ALASKA KNOWLEDGE BASE (for Prompts 3-6)
+Paved Highway Details
+HighwayFrom → ToDistanceDrive TimeHighlightsParks (AK-3)Anchorage → Fairbanks360mi6hrDenali views, Talkeetna, Broad PassSeward (AK-1/9)Anchorage → Seward125mi2.5hrTurnagain Arm, glaciers, Scenic BywaySterling (AK-1)Tern Lake → Homer142mi3hrKenai River, Homer Spit, Cook InletGlenn (AK-1)Anchorage → Glennallen189mi3.5hrMatanuska Glacier, mountain passesRichardson (AK-4)Glennallen → Valdez115mi2.5hrThompson Pass, Worthington GlacierKenai SpurSterling → Kenai35mi0.5hrKenai River fishing, Captain Cook SRA
+Key Campgrounds (RV Accessible, Paved Access)
+
+Riley Creek (Denali NP) — full hookups, dump station, store
+Savage River (Denali NP, mile 15) — no hookups, scenic
+Teklanika River (Denali NP, mile 29) — no hookups, 3-night min
+Exit Glacier area (Kenai Fjords) — near Seward
+Seward City Campground — waterfront, hookups
+Homer Spit Campground — beachfront, hookups available
+Matanuska Glacier State Rec Site — scenic, basic
+Tok RV Village — full hookups, laundry
+Various roadside pullouts (free, no hookups)
+
+Seasonal Event Calendar
+May: Fishing opens, whale watching begins, Copper River salmon
+June: Midnight Sun (21st), Summer Solstice festivals, King Salmon runs, longest daylight (19-22hr)
+July: 4th of July, Bear Paw Festival, Girdwood Forest Fair, Sockeye/Pink salmon, berry picking
+August: Alaska State Fair (Palmer), Silver Salmon Derby (Seward), Talkeetna Bluegrass, bears at peak, first aurora chances (late Aug)
+September: Northern Lights prime time, fall colors, Silver salmon, Alaska Day, wildlife migration
+
+Start with Prompt 1. Each prompt builds on the last. Don't skip ahead.
