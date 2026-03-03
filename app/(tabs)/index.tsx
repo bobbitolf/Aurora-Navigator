@@ -4,7 +4,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useAuth } from "@/contexts/AuthContext";
+import { useBooking } from "@/contexts/BookingContext";
 import { GlassCard } from "@/components/GlassCard";
+import { TripCountdown } from "@/components/TripCountdown";
+import { BookingStatusTracker } from "@/components/BookingStatusTracker";
+import { VehicleCard } from "@/components/VehicleCard";
+import { QuickActions } from "@/components/QuickActions";
+import { ActivityFeed } from "@/components/ActivityFeed";
+import { FLEET, getVehicleById } from "@/lib/data";
 import Colors from "@/constants/colors";
 
 const { width } = Dimensions.get("window");
@@ -16,21 +23,13 @@ function getGreeting(): string {
   return "Good evening";
 }
 
-const POPULAR_ROUTES = [
-  { name: "Parks Highway", distance: "360 mi", time: "6 hr", icon: "snow-outline" as const, color: Colors.auroraGreen },
-  { name: "Seward Highway", distance: "125 mi", time: "2.5 hr", icon: "water-outline" as const, color: Colors.auroraBlue },
-  { name: "Sterling Highway", distance: "142 mi", time: "3 hr", icon: "leaf-outline" as const, color: Colors.auroraPurple },
-];
-
-const UPCOMING_EVENTS = [
-  { name: "Midnight Sun Festival", date: "Jun 21", location: "Fairbanks", icon: "sunny-outline" as const },
-  { name: "Alaska State Fair", date: "Aug 22 - Sep 2", location: "Palmer", icon: "ribbon-outline" as const },
-];
-
 export default function DashboardScreen() {
   const { user } = useAuth();
+  const { activeBooking, activities } = useBooking();
   const insets = useSafeAreaInsets();
   const firstName = user?.fullName?.split(" ")[0] || "Explorer";
+
+  const bookedVehicle = activeBooking ? getVehicleById(activeBooking.vehicleId) : null;
 
   return (
     <View style={styles.container}>
@@ -58,78 +57,105 @@ export default function DashboardScreen() {
           </Pressable>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(200).duration(600)}>
-          <GlassCard style={styles.heroCard}>
-            <LinearGradient
-              colors={[Colors.auroraGreen + "20", Colors.auroraBlue + "10"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
+        {activeBooking && (
+          <Animated.View entering={FadeInDown.delay(150).duration(600)}>
+            <TripCountdown
+              targetDate={activeBooking.startDate}
+              label="Your Trip Begins In"
             />
-            <View style={styles.heroIconWrap}>
-              <MaterialCommunityIcons name="rv-truck" size={32} color={Colors.auroraGreen} />
-            </View>
-            <Text style={styles.heroTitle}>Your next adventure awaits</Text>
-            <Text style={styles.heroSubtext}>Browse our fleet and plan your dream Alaska road trip</Text>
-            <View style={styles.statsRow}>
-              {[
-                { label: "Trips", value: "0", icon: "navigate" },
-                { label: "Miles", value: "0", icon: "speedometer" },
-                { label: "Parks", value: "0", icon: "leaf" },
-              ].map((stat) => (
-                <View key={stat.label} style={styles.statItem}>
-                  <Ionicons name={stat.icon as any} size={16} color={Colors.auroraGreen} />
-                  <Text style={styles.statValue}>{stat.value}</Text>
-                  <Text style={styles.statLabel}>{stat.label}</Text>
-                </View>
-              ))}
-            </View>
-          </GlassCard>
+          </Animated.View>
+        )}
+
+        {activeBooking && (
+          <Animated.View entering={FadeInDown.delay(200).duration(600)}>
+            <BookingStatusTracker status={activeBooking.status} />
+          </Animated.View>
+        )}
+
+        <Animated.View entering={FadeInDown.delay(250).duration(500)}>
+          <Text style={styles.sectionTitle}>Quick Actions</Text>
+          <QuickActions />
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(300).duration(600)}>
-          <Text style={styles.sectionTitle}>Popular Routes</Text>
+        {bookedVehicle && (
+          <Animated.View entering={FadeInDown.delay(300).duration(600)}>
+            <Text style={styles.sectionTitle}>Your Vehicle</Text>
+            <VehicleCard vehicle={bookedVehicle} />
+          </Animated.View>
+        )}
+
+        <Animated.View entering={FadeInDown.delay(350).duration(600)}>
+          <Text style={styles.sectionTitle}>Our Fleet</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalScroll}
+            contentContainerStyle={styles.fleetScroll}
           >
-            {POPULAR_ROUTES.map((route, i) => (
-              <GlassCard key={route.name} style={styles.routeCard}>
-                <View style={[styles.routeIconCircle, { backgroundColor: route.color + "20" }]}>
-                  <Ionicons name={route.icon} size={22} color={route.color} />
-                </View>
-                <Text style={styles.routeCardName}>{route.name}</Text>
-                <View style={styles.routeCardMeta}>
-                  <Text style={styles.routeCardDistance}>{route.distance}</Text>
-                  <View style={styles.routeCardDot} />
-                  <Text style={styles.routeCardTime}>{route.time}</Text>
-                </View>
-              </GlassCard>
+            {FLEET.filter((v) => v.id !== bookedVehicle?.id).map((vehicle) => (
+              <FleetPreviewCard key={vehicle.id} vehicle={vehicle} />
             ))}
           </ScrollView>
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.delay(400).duration(600)}>
-          <Text style={styles.sectionTitle}>Upcoming Events</Text>
-          {UPCOMING_EVENTS.map((event) => (
-            <GlassCard key={event.name} style={styles.eventCard}>
-              <View style={styles.eventIconWrap}>
-                <Ionicons name={event.icon as any} size={22} color={Colors.gold} />
-              </View>
-              <View style={styles.eventInfo}>
-                <Text style={styles.eventName}>{event.name}</Text>
-                <View style={styles.eventMetaRow}>
-                  <Ionicons name="calendar-outline" size={12} color={Colors.frost} />
-                  <Text style={styles.eventDate}>{event.date}</Text>
-                  <Ionicons name="location-outline" size={12} color={Colors.frost} />
-                  <Text style={styles.eventLocation}>{event.location}</Text>
+        {activeBooking && (
+          <Animated.View entering={FadeInDown.delay(400).duration(600)}>
+            <GlassCard style={styles.tripCard}>
+              <LinearGradient
+                colors={[Colors.auroraGreen + "12", Colors.auroraBlue + "08"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.tripHeader}>
+                <View style={styles.tripIconWrap}>
+                  <Ionicons name="navigate-outline" size={20} color={Colors.auroraGreen} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.tripTitle}>{activeBooking.route}</Text>
+                  <Text style={styles.tripSubtitle}>
+                    {new Date(activeBooking.startDate).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                    })}{" "}
+                    –{" "}
+                    {new Date(activeBooking.endDate).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </Text>
+                </View>
+                <View style={styles.tripPrice}>
+                  <Text style={styles.tripPriceValue}>${activeBooking.totalPrice}</Text>
+                  <Text style={styles.tripPriceLabel}>total</Text>
                 </View>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
+              <View style={styles.tripLocRow}>
+                <View style={styles.tripLocItem}>
+                  <View style={styles.tripLocDot} />
+                  <View>
+                    <Text style={styles.tripLocLabel}>Pickup</Text>
+                    <Text style={styles.tripLocValue}>{activeBooking.pickupLocation}</Text>
+                  </View>
+                </View>
+                <View style={styles.tripLocDivider} />
+                <View style={styles.tripLocItem}>
+                  <View style={[styles.tripLocDot, { backgroundColor: Colors.auroraPurple }]} />
+                  <View>
+                    <Text style={styles.tripLocLabel}>Dropoff</Text>
+                    <Text style={styles.tripLocValue}>{activeBooking.dropoffLocation}</Text>
+                  </View>
+                </View>
+              </View>
             </GlassCard>
-          ))}
-        </Animated.View>
+          </Animated.View>
+        )}
+
+        {activities.length > 0 && (
+          <Animated.View entering={FadeInDown.delay(450).duration(600)}>
+            <Text style={styles.sectionTitle}>Recent Activity</Text>
+            <ActivityFeed activities={activities} />
+          </Animated.View>
+        )}
 
         <Animated.View entering={FadeInDown.delay(500).duration(600)}>
           <Text style={styles.sectionTitle}>Northern Lights Forecast</Text>
@@ -140,7 +166,7 @@ export default function DashboardScreen() {
               end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <Ionicons name="moon-outline" size={32} color={Colors.auroraPurple} />
+            <Ionicons name="moon-outline" size={28} color={Colors.auroraPurple} />
             <Text style={styles.auroraCardTitle}>Aurora Activity</Text>
             <Text style={styles.auroraCardText}>Best viewing: late August through March</Text>
             <View style={styles.auroraLevelRow}>
@@ -159,6 +185,22 @@ export default function DashboardScreen() {
         </Animated.View>
       </ScrollView>
     </View>
+  );
+}
+
+function FleetPreviewCard({ vehicle }: { vehicle: typeof FLEET[number] }) {
+  return (
+    <GlassCard style={styles.fleetCard}>
+      <View style={[styles.fleetIconCircle, { backgroundColor: vehicle.accentColor + "18" }]}>
+        <MaterialCommunityIcons name={vehicle.iconName as any} size={24} color={vehicle.accentColor} />
+      </View>
+      <Text style={styles.fleetName}>{vehicle.name}</Text>
+      <Text style={styles.fleetType}>{vehicle.length} · Sleeps {vehicle.sleeps}</Text>
+      <View style={styles.fleetPriceRow}>
+        <Text style={[styles.fleetPrice, { color: vehicle.accentColor }]}>${vehicle.pricePerDay}</Text>
+        <Text style={styles.fleetPriceUnit}>/day</Text>
+      </View>
+    </GlassCard>
   );
 }
 
@@ -197,144 +239,127 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  heroCard: {
-    padding: 20,
-    alignItems: "center",
-    overflow: "hidden",
-  },
-  heroIconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: Colors.auroraGreen + "15",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  heroTitle: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 20,
-    color: Colors.snow,
-    textAlign: "center",
-    marginBottom: 6,
-  },
-  heroSubtext: {
-    fontFamily: "DMSans_400Regular",
-    fontSize: 14,
-    color: Colors.frost,
-    textAlign: "center",
-    marginBottom: 16,
-    lineHeight: 20,
-  },
-  statsRow: {
-    flexDirection: "row",
-    width: "100%",
-    justifyContent: "space-around",
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: Colors.glassBorder,
-  },
-  statItem: {
-    alignItems: "center",
-    gap: 4,
-  },
-  statValue: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 20,
-    color: Colors.snow,
-  },
-  statLabel: {
-    fontFamily: "DMSans_400Regular",
-    fontSize: 12,
-    color: Colors.frost,
-  },
   sectionTitle: {
     fontFamily: "Outfit_600SemiBold",
     fontSize: 18,
     color: Colors.snow,
     marginBottom: 4,
   },
-  horizontalScroll: {
+  fleetScroll: {
     gap: 12,
     paddingRight: 20,
   },
-  routeCard: {
-    width: 160,
-    padding: 16,
-    gap: 10,
+  fleetCard: {
+    width: 150,
+    padding: 14,
+    gap: 8,
   },
-  routeIconCircle: {
+  fleetIconCircle: {
     width: 44,
     height: 44,
     borderRadius: 14,
     justifyContent: "center",
     alignItems: "center",
   },
-  routeCardName: {
+  fleetName: {
     fontFamily: "Outfit_600SemiBold",
     fontSize: 14,
     color: Colors.snow,
   },
-  routeCardMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  routeCardDistance: {
+  fleetType: {
     fontFamily: "DMSans_400Regular",
-    fontSize: 12,
+    fontSize: 11,
     color: Colors.frost,
   },
-  routeCardDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: Colors.frost,
+  fleetPriceRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 2,
   },
-  routeCardTime: {
+  fleetPrice: {
+    fontFamily: "Outfit_700Bold",
+    fontSize: 18,
+  },
+  fleetPriceUnit: {
     fontFamily: "DMSans_400Regular",
-    fontSize: 12,
+    fontSize: 11,
     color: Colors.frost,
   },
-  eventCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
+  tripCard: {
+    padding: 18,
     gap: 14,
-    marginBottom: 10,
+    overflow: "hidden",
   },
-  eventIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: Colors.gold + "15",
+  tripHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  tripIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.auroraGreen + "15",
     justifyContent: "center",
     alignItems: "center",
   },
-  eventInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  eventName: {
+  tripTitle: {
     fontFamily: "Outfit_600SemiBold",
     fontSize: 15,
     color: Colors.snow,
   },
-  eventMetaRow: {
+  tripSubtitle: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
+    color: Colors.frost,
+  },
+  tripPrice: {
+    alignItems: "flex-end",
+  },
+  tripPriceValue: {
+    fontFamily: "Outfit_700Bold",
+    fontSize: 18,
+    color: Colors.auroraGreen,
+  },
+  tripPriceLabel: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 10,
+    color: Colors.frost,
+  },
+  tripLocRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: Colors.glassBorder,
   },
-  eventDate: {
-    fontFamily: "DMSans_400Regular",
-    fontSize: 12,
-    color: Colors.frost,
-    marginRight: 8,
+  tripLocItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
-  eventLocation: {
+  tripLocDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.auroraGreen,
+  },
+  tripLocLabel: {
     fontFamily: "DMSans_400Regular",
-    fontSize: 12,
+    fontSize: 10,
     color: Colors.frost,
+  },
+  tripLocValue: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 12,
+    color: Colors.snow,
+  },
+  tripLocDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: Colors.glassBorder,
   },
   auroraCard: {
     padding: 20,
