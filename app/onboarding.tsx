@@ -1,25 +1,20 @@
-import { useRef, useState, useCallback } from "react";
+import { useRef, useState } from "react";
 import {
   StyleSheet,
   View,
   Text,
   Pressable,
   Dimensions,
-  FlatList,
+  ScrollView,
   Platform,
-  ViewToken,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons, MaterialCommunityIcons, Feather } from "@expo/vector-icons";
-import Animated, {
-  FadeInDown,
-  FadeInUp,
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-} from "react-native-reanimated";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { AuroraBackground } from "@/components/AuroraBackground";
 import { StarField } from "@/components/StarField";
@@ -29,18 +24,19 @@ import Colors from "@/constants/colors";
 import type { TravelStyle } from "@/lib/types";
 
 const { width, height } = Dimensions.get("window");
+const SLIDE_COUNT = 5;
 
 const VEHICLES = [
-  { name: "Class A Motorhome", price: 249, capacity: 6, icon: "rv-truck" as const, features: ["Full Kitchen", "Sleeps 6", "Generator"] },
-  { name: "Class C RV", price: 199, capacity: 4, icon: "truck" as const, features: ["Compact", "Sleeps 4", "Easy Drive"] },
-  { name: "Truck Camper", price: 169, capacity: 2, icon: "truck-outline" as const, features: ["Off-Grid", "Sleeps 2", "4WD Ready"] },
-  { name: "Campervan", price: 149, capacity: 2, icon: "van-utility" as const, features: ["Nimble", "Sleeps 2", "Fuel Saver"] },
+  { name: "Class A Motorhome", price: 249, capacity: 6, icon: "rv-truck" as const },
+  { name: "Class C RV", price: 199, capacity: 4, icon: "truck" as const },
+  { name: "Truck Camper", price: 169, capacity: 2, icon: "truck-outline" as const },
+  { name: "Campervan", price: 149, capacity: 2, icon: "van-utility" as const },
 ];
 
 const ROUTES = [
-  { name: "Parks Highway", distance: "360 mi", icon: "mountain" as const },
-  { name: "Seward Highway", distance: "125 mi", icon: "water" as const },
-  { name: "Sterling Highway", distance: "142 mi", icon: "tree" as const },
+  { name: "Parks Highway", distance: "360 mi", icon: "snow-outline" as const },
+  { name: "Seward Highway", distance: "125 mi", icon: "water-outline" as const },
+  { name: "Sterling Highway", distance: "142 mi", icon: "leaf-outline" as const },
 ];
 
 const FEATURES = [
@@ -59,196 +55,6 @@ const TRAVELER_TYPES: { style: TravelStyle; title: string; desc: string; icon: s
   { style: "family", title: "Family Voyager", desc: "Kid-friendly, safe routes, activities", icon: "people-outline" },
 ];
 
-function WelcomeSlide() {
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[styles.slide, { paddingTop: insets.top + (Platform.OS === "web" ? 67 : 0) }]}>
-      <StarField count={50} />
-      <View style={styles.slideContent}>
-        <Animated.View entering={FadeInDown.delay(200).duration(800)}>
-          <LinearGradient
-            colors={[Colors.auroraGreen, Colors.auroraPurple, Colors.auroraBlue]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.logoBadge}
-          >
-            <MaterialCommunityIcons name="rv-truck" size={32} color="#fff" />
-          </LinearGradient>
-        </Animated.View>
-        <Animated.Text entering={FadeInDown.delay(400).duration(800)} style={styles.heroTitle}>
-          Alaska RV Rent
-        </Animated.Text>
-        <Animated.Text entering={FadeInDown.delay(600).duration(800)} style={styles.heroSubtitle}>
-          Your Ultimate Alaska{"\n"}Road Trip Copilot
-        </Animated.Text>
-        <Animated.View entering={FadeInUp.delay(1000).duration(800)} style={styles.swipeHint}>
-          <Ionicons name="chevron-forward" size={20} color={Colors.frost} />
-          <Text style={styles.swipeText}>Swipe to explore</Text>
-        </Animated.View>
-      </View>
-      <MountainSilhouette />
-    </View>
-  );
-}
-
-function FleetSlide() {
-  return (
-    <View style={styles.slide}>
-      <View style={styles.slideContent}>
-        <Text style={styles.slideTitle}>Choose Your Ride</Text>
-        <Text style={styles.slideSubtitle}>
-          From luxury motorhomes to nimble campervans
-        </Text>
-        <View style={styles.vehicleGrid}>
-          {VEHICLES.map((v, i) => (
-            <Animated.View key={v.name} entering={FadeInDown.delay(200 + i * 150).duration(600)}>
-              <GlassCard style={styles.vehicleCard}>
-                <MaterialCommunityIcons name={v.icon} size={28} color={Colors.auroraGreen} />
-                <Text style={styles.vehicleName}>{v.name}</Text>
-                <Text style={styles.vehiclePrice}>${v.price}<Text style={styles.vehiclePriceUnit}>/day</Text></Text>
-                <View style={styles.vehicleMeta}>
-                  <Ionicons name="people-outline" size={12} color={Colors.frost} />
-                  <Text style={styles.vehicleMetaText}>{v.capacity}</Text>
-                </View>
-              </GlassCard>
-            </Animated.View>
-          ))}
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function RoutesSlide() {
-  return (
-    <View style={styles.slide}>
-      <View style={styles.slideContent}>
-        <Text style={styles.slideTitle}>Epic Paved Routes</Text>
-        <Text style={styles.slideSubtitle}>
-          6 stunning highways. Zero gravel. Pure adventure.
-        </Text>
-        <View style={styles.routesList}>
-          {ROUTES.map((r, i) => (
-            <Animated.View key={r.name} entering={FadeInDown.delay(300 + i * 200).duration(600)}>
-              <GlassCard style={styles.routeCard}>
-                <View style={styles.routeIconWrap}>
-                  <Ionicons name={r.icon} size={24} color={Colors.auroraBlue} />
-                </View>
-                <View style={styles.routeInfo}>
-                  <Text style={styles.routeName}>{r.name}</Text>
-                  <Text style={styles.routeDistance}>{r.distance}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
-              </GlassCard>
-            </Animated.View>
-          ))}
-        </View>
-        <View style={styles.badgeRow}>
-          {["Denali", "Kenai Fjords", "Fairbanks", "Glaciers"].map((b) => (
-            <View key={b} style={styles.badge}>
-              <Text style={styles.badgeText}>{b}</Text>
-            </View>
-          ))}
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function FeaturesSlide() {
-  return (
-    <View style={styles.slide}>
-      <View style={styles.slideContent}>
-        <Text style={styles.slideTitle}>Your Trip, Supercharged</Text>
-        <Text style={styles.slideSubtitle}>
-          Everything you need for the trip of a lifetime
-        </Text>
-        <View style={styles.featureGrid}>
-          {FEATURES.map((f, i) => (
-            <Animated.View key={f.name} entering={FadeInDown.delay(200 + i * 120).duration(600)}>
-              <GlassCard style={styles.featureCard}>
-                <Ionicons name={f.icon as any} size={28} color={Colors.auroraGreen} />
-                <Text style={styles.featureName}>{f.name}</Text>
-              </GlassCard>
-            </Animated.View>
-          ))}
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function GetStartedSlide({ onComplete }: { onComplete: (style: TravelStyle) => void }) {
-  const [selected, setSelected] = useState<TravelStyle | null>(null);
-  const insets = useSafeAreaInsets();
-
-  function handleSelect(style: TravelStyle) {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelected(style);
-  }
-
-  function handleContinue() {
-    if (!selected) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    onComplete(selected);
-  }
-
-  return (
-    <View style={styles.slide}>
-      <View style={styles.slideContent}>
-        <Text style={styles.slideTitle}>What kind of traveler are you?</Text>
-        <View style={styles.travelerGrid}>
-          {TRAVELER_TYPES.map((t, i) => (
-            <Animated.View key={t.style} entering={FadeInDown.delay(200 + i * 100).duration(600)}>
-              <Pressable onPress={() => handleSelect(t.style)}>
-                <GlassCard
-                  style={[
-                    styles.travelerCard,
-                    selected === t.style && styles.travelerCardSelected,
-                  ]}
-                >
-                  <View style={[styles.travelerIconWrap, selected === t.style && styles.travelerIconSelected]}>
-                    <Ionicons name={t.icon as any} size={24} color={selected === t.style ? "#fff" : Colors.auroraGreen} />
-                  </View>
-                  <View style={styles.travelerInfo}>
-                    <Text style={styles.travelerTitle}>{t.title}</Text>
-                    <Text style={styles.travelerDesc}>{t.desc}</Text>
-                  </View>
-                  {selected === t.style && (
-                    <Ionicons name="checkmark-circle" size={22} color={Colors.auroraGreen} />
-                  )}
-                </GlassCard>
-              </Pressable>
-            </Animated.View>
-          ))}
-        </View>
-        <Pressable
-          onPress={handleContinue}
-          disabled={!selected}
-          style={({ pressed }) => [
-            styles.ctaButton,
-            !selected && styles.ctaButtonDisabled,
-            pressed && selected && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-          ]}
-        >
-          <LinearGradient
-            colors={selected ? [Colors.auroraGreen, Colors.auroraBlue] : [Colors.glacier, Colors.glacier]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.ctaGradient}
-          >
-            <Text style={styles.ctaText}>Start My Alaska Adventure</Text>
-            <Ionicons name="arrow-forward" size={20} color="#fff" />
-          </LinearGradient>
-        </Pressable>
-        <Pressable onPress={() => router.replace("/auth")} style={styles.signInLink}>
-          <Text style={styles.signInText}>Already have an account? Sign In</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 function MountainSilhouette() {
   return (
     <View style={styles.mountainWrap}>
@@ -263,23 +69,23 @@ function MountainSilhouette() {
 export default function OnboardingScreen() {
   const { completeOnboarding, user } = useAuth();
   const insets = useSafeAreaInsets();
-  const flatListRef = useRef<FlatList>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedStyle, setSelectedStyle] = useState<TravelStyle | null>(null);
 
-  const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
-      if (viewableItems.length > 0 && viewableItems[0].index != null) {
-        setCurrentIndex(viewableItems[0].index);
-      }
-    },
-    [],
-  );
+  function handleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const x = event.nativeEvent.contentOffset.x;
+    const idx = Math.round(x / width);
+    if (idx !== currentIndex) {
+      setCurrentIndex(idx);
+    }
+  }
 
-  const viewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 50 }).current;
-
-  async function handleComplete(travelStyle: TravelStyle) {
+  async function handleComplete() {
+    if (!selectedStyle) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (user) {
-      await completeOnboarding(travelStyle);
+      await completeOnboarding(selectedStyle);
       router.replace("/(tabs)");
     } else {
       router.replace("/auth");
@@ -295,35 +101,188 @@ export default function OnboardingScreen() {
     }
   }
 
-  const slides = [
-    { key: "welcome", component: <WelcomeSlide /> },
-    { key: "fleet", component: <FleetSlide /> },
-    { key: "routes", component: <RoutesSlide /> },
-    { key: "features", component: <FeaturesSlide /> },
-    { key: "getstarted", component: <GetStartedSlide onComplete={handleComplete} /> },
-  ];
+  function handleSelectStyle(style: TravelStyle) {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSelectedStyle(style);
+  }
+
+  const webTopPad = Platform.OS === "web" ? 67 : 0;
+  const webBottomPad = Platform.OS === "web" ? 34 : 0;
 
   return (
     <AuroraBackground>
-      <View style={[styles.skipWrap, { top: insets.top + 8 + (Platform.OS === "web" ? 67 : 0) }]}>
+      <View style={[styles.skipWrap, { top: insets.top + 8 + webTopPad }]}>
         <Pressable onPress={handleSkip} style={styles.skipButton}>
           <Text style={styles.skipText}>Skip</Text>
         </Pressable>
       </View>
-      <FlatList
-        ref={flatListRef}
-        data={slides}
+
+      <ScrollView
+        ref={scrollRef}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item }) => item.component}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
-        scrollEnabled={true}
-      />
-      <View style={[styles.dotsRow, { bottom: insets.bottom + 20 + (Platform.OS === "web" ? 34 : 0) }]}>
-        {slides.map((_, i) => (
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
+      >
+        {/* Slide 1: Welcome */}
+        <View style={styles.slide}>
+          <StarField count={50} />
+          <View style={styles.slideContent}>
+            <Animated.View entering={FadeInDown.delay(200).duration(800)}>
+              <LinearGradient
+                colors={[Colors.auroraGreen, Colors.auroraPurple, Colors.auroraBlue]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.logoBadge}
+              >
+                <MaterialCommunityIcons name="rv-truck" size={32} color="#fff" />
+              </LinearGradient>
+            </Animated.View>
+            <Animated.Text entering={FadeInDown.delay(400).duration(800)} style={styles.heroTitle}>
+              Alaska RV Rent
+            </Animated.Text>
+            <Animated.Text entering={FadeInDown.delay(600).duration(800)} style={styles.heroSubtitle}>
+              Your Ultimate Alaska{"\n"}Road Trip Copilot
+            </Animated.Text>
+            <Animated.View entering={FadeInUp.delay(1000).duration(800)} style={styles.swipeHint}>
+              <Ionicons name="chevron-forward" size={20} color={Colors.frost} />
+              <Text style={styles.swipeText}>Swipe to explore</Text>
+            </Animated.View>
+          </View>
+          <MountainSilhouette />
+        </View>
+
+        {/* Slide 2: Fleet */}
+        <View style={styles.slide}>
+          <View style={styles.slideContent}>
+            <Text style={styles.slideTitle}>Choose Your Ride</Text>
+            <Text style={styles.slideSubtitle}>
+              From luxury motorhomes to nimble campervans
+            </Text>
+            <View style={styles.vehicleGrid}>
+              {VEHICLES.map((v) => (
+                <GlassCard key={v.name} style={styles.vehicleCard}>
+                  <MaterialCommunityIcons name={v.icon} size={28} color={Colors.auroraGreen} />
+                  <Text style={styles.vehicleName}>{v.name}</Text>
+                  <Text style={styles.vehiclePrice}>
+                    ${v.price}
+                    <Text style={styles.vehiclePriceUnit}>/day</Text>
+                  </Text>
+                  <View style={styles.vehicleMeta}>
+                    <Ionicons name="people-outline" size={12} color={Colors.frost} />
+                    <Text style={styles.vehicleMetaText}>{v.capacity}</Text>
+                  </View>
+                </GlassCard>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Slide 3: Routes */}
+        <View style={styles.slide}>
+          <View style={styles.slideContent}>
+            <Text style={styles.slideTitle}>Epic Paved Routes</Text>
+            <Text style={styles.slideSubtitle}>
+              6 stunning highways. Zero gravel. Pure adventure.
+            </Text>
+            <View style={styles.routesList}>
+              {ROUTES.map((r) => (
+                <GlassCard key={r.name} style={styles.routeCard}>
+                  <View style={styles.routeIconWrap}>
+                    <Ionicons name={r.icon as any} size={24} color={Colors.auroraBlue} />
+                  </View>
+                  <View style={styles.routeInfo}>
+                    <Text style={styles.routeName}>{r.name}</Text>
+                    <Text style={styles.routeDistance}>{r.distance}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
+                </GlassCard>
+              ))}
+            </View>
+            <View style={styles.badgeRow}>
+              {["Denali", "Kenai Fjords", "Fairbanks", "Glaciers"].map((b) => (
+                <View key={b} style={styles.badge}>
+                  <Text style={styles.badgeText}>{b}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Slide 4: Features */}
+        <View style={styles.slide}>
+          <View style={styles.slideContent}>
+            <Text style={styles.slideTitle}>Your Trip, Supercharged</Text>
+            <Text style={styles.slideSubtitle}>
+              Everything you need for the trip of a lifetime
+            </Text>
+            <View style={styles.featureGrid}>
+              {FEATURES.map((f) => (
+                <GlassCard key={f.name} style={styles.featureCard}>
+                  <Ionicons name={f.icon as any} size={28} color={Colors.auroraGreen} />
+                  <Text style={styles.featureName}>{f.name}</Text>
+                </GlassCard>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Slide 5: Get Started */}
+        <View style={styles.slide}>
+          <View style={styles.slideContent}>
+            <Text style={styles.slideTitle}>What kind of traveler are you?</Text>
+            <View style={styles.travelerGrid}>
+              {TRAVELER_TYPES.map((t) => (
+                <Pressable key={t.style} onPress={() => handleSelectStyle(t.style)}>
+                  <GlassCard
+                    style={[
+                      styles.travelerCard,
+                      selectedStyle === t.style && styles.travelerCardSelected,
+                    ]}
+                  >
+                    <View style={[styles.travelerIconWrap, selectedStyle === t.style && styles.travelerIconSelected]}>
+                      <Ionicons name={t.icon as any} size={24} color={selectedStyle === t.style ? "#fff" : Colors.auroraGreen} />
+                    </View>
+                    <View style={styles.travelerInfo}>
+                      <Text style={styles.travelerTitle}>{t.title}</Text>
+                      <Text style={styles.travelerDesc}>{t.desc}</Text>
+                    </View>
+                    {selectedStyle === t.style && (
+                      <Ionicons name="checkmark-circle" size={22} color={Colors.auroraGreen} />
+                    )}
+                  </GlassCard>
+                </Pressable>
+              ))}
+            </View>
+            <Pressable
+              onPress={handleComplete}
+              disabled={!selectedStyle}
+              style={({ pressed }) => [
+                styles.ctaButton,
+                !selectedStyle && styles.ctaButtonDisabled,
+                pressed && !!selectedStyle && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+              ]}
+            >
+              <LinearGradient
+                colors={selectedStyle ? [Colors.auroraGreen, Colors.auroraBlue] : [Colors.glacier, Colors.glacier]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.ctaGradient}
+              >
+                <Text style={styles.ctaText}>Start My Alaska Adventure</Text>
+                <Ionicons name="arrow-forward" size={20} color="#fff" />
+              </LinearGradient>
+            </Pressable>
+            <Pressable onPress={() => router.replace("/auth")} style={styles.signInLink}>
+              <Text style={styles.signInText}>Already have an account? Sign In</Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+
+      <View style={[styles.dotsRow, { bottom: insets.bottom + 20 + webBottomPad }]}>
+        {Array.from({ length: SLIDE_COUNT }).map((_, i) => (
           <View
             key={i}
             style={[
