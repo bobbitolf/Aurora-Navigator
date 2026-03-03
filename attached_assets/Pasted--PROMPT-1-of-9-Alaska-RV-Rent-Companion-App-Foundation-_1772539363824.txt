@@ -1,0 +1,301 @@
+# PROMPT 1 of 9 — Alaska RV Rent Companion App
+# Foundation + Onboarding + Auth + Design System
+
+Build a premium PWA companion app for "Alaska RV Rent" — an RV rental company in Anchorage, Alaska (alaskarvrent.com). This is a React + TypeScript + Tailwind CSS app with Supabase backend. This PROMPT 1 builds the core foundation: project scaffold, design system, authentication, and a stunning animated onboarding flow.
+
+## TECH STACK
+- React 18+ with TypeScript (strict mode, no `any`)
+- Vite build tool
+- Tailwind CSS (utility-first, custom theme)
+- Supabase (auth + database + realtime)
+- React Router v6 (for routing)
+- Framer Motion (for animations)
+- Lucide React (for icons)
+- Zustand (lightweight state management)
+- date-fns (date handling)
+
+## DESIGN SYSTEM — "Alaska Aurora"
+
+### Color Palette
+```
+--midnight:       #0B1120    /* Deep navy — primary bg */
+--arctic-night:   #111B2E    /* Slightly lighter — cards bg */
+--glacier:        #1E3A5F    /* Muted blue — secondary bg */
+--aurora-green:   #00E89D    /* Northern Lights green — primary accent */
+--aurora-purple:  #8B5CF6    /* Northern Lights purple — secondary accent */
+--aurora-blue:    #38BDF8    /* Northern Lights blue — tertiary accent */
+--aurora-pink:    #F472B6    /* Northern Lights pink — highlights */
+--snow:           #F8FAFC    /* Pure white — primary text */
+--frost:          #94A3B8    /* Muted silver — secondary text */
+--ice:            #CBD5E1    /* Light silver — borders */
+--gold:           #FBBF24    /* Warm gold — ratings, stars, premium */
+--danger:         #EF4444    /* Alerts, errors */
+--success:        #10B981    /* Confirmations */
+```
+
+### Typography
+- Display/Headers: "Outfit" (Google Fonts) — bold, modern, rounded
+- Body: "DM Sans" (Google Fonts) — clean, readable
+- Accent/Labels: "JetBrains Mono" — for data, numbers, codes
+
+### Visual Identity
+- Dark theme primary (Alaska midnight sky feel)
+- Glassmorphism cards (backdrop-blur-xl + semi-transparent bg)
+- Subtle aurora gradient shimmer animations on key elements
+- Rounded corners (lg/xl) everywhere — warm, approachable
+- Smooth page transitions (slide + fade)
+- Mobile-first — designed for phone in hand while traveling
+
+### Key Visual Effects
+1. **Aurora Background**: CSS animated gradient that slowly shifts green→purple→blue on onboarding screens
+2. **Glassmorphism Cards**: `bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl`
+3. **Shimmer Effect**: Subtle gradient animation on CTAs and active elements
+4. **Parallax Stars**: Tiny dots (stars) that drift on onboarding background
+5. **Card Swipe**: Horizontal swipeable cards with snap-scroll for onboarding
+
+## APP STRUCTURE
+
+```
+src/
+├── main.tsx                    # App entry
+├── App.tsx                     # Router + auth wrapper
+├── index.css                   # Tailwind + custom CSS + animations
+├── lib/
+│   ├── supabase.ts             # Supabase client init
+│   ├── store.ts                # Zustand store (auth, user, app state)
+│   └── types.ts                # TypeScript interfaces
+├── components/
+│   ├── layout/
+│   │   ├── AppShell.tsx        # Main layout wrapper with bottom nav
+│   │   ├── BottomNav.tsx       # 5-tab bottom navigation
+│   │   ├── Header.tsx          # Top bar with avatar + notifications
+│   │   └── PageTransition.tsx  # Framer Motion page wrapper
+│   ├── ui/
+│   │   ├── Button.tsx          # Primary, secondary, ghost variants
+│   │   ├── Card.tsx            # Glassmorphism card component
+│   │   ├── Badge.tsx           # Status badges
+│   │   ├── Avatar.tsx          # User avatar with fallback
+│   │   ├── Shimmer.tsx         # Loading shimmer skeleton
+│   │   ├── AuroraBackground.tsx # Animated aurora gradient bg
+│   │   └── StarField.tsx       # Parallax star dots
+│   └── onboarding/
+│       ├── OnboardingFlow.tsx  # Full onboarding container
+│       ├── OnboardingSlide.tsx # Individual slide template
+│       ├── SwipeIndicator.tsx  # Dots + swipe hint
+│       └── slides/             # Individual slide content
+│           ├── WelcomeSlide.tsx
+│           ├── FleetSlide.tsx
+│           ├── RoutesSlide.tsx
+│           ├── FeaturesSlide.tsx
+│           └── GetStartedSlide.tsx
+├── pages/
+│   ├── Onboarding.tsx          # Onboarding page
+│   ├── Auth.tsx                # Login / Sign Up page
+│   ├── Dashboard.tsx           # Main dashboard (placeholder for Prompt 2)
+│   ├── Explore.tsx             # Explore routes/parks (placeholder for Prompt 3-4)
+│   ├── Planner.tsx             # Trip planner (placeholder for Prompt 7)
+│   ├── Events.tsx              # Events calendar (placeholder for Prompt 5)
+│   └── Profile.tsx             # User profile + settings
+└── hooks/
+    ├── useAuth.ts              # Auth hook wrapping Supabase
+    ├── useOnboarding.ts        # Onboarding completion state
+    └── useMediaQuery.ts        # Responsive breakpoints
+```
+
+## SUPABASE SETUP
+
+### Tables to Create
+
+```sql
+-- User profiles (extends Supabase auth.users)
+CREATE TABLE profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  full_name TEXT,
+  avatar_url TEXT,
+  phone TEXT,
+  onboarding_completed BOOLEAN DEFAULT FALSE,
+  preferred_vehicle_type TEXT, -- 'class_a' | 'class_c' | 'truck_camper' | 'campervan'
+  travel_style TEXT, -- 'adventure' | 'comfort' | 'budget' | 'family'
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Row Level Security
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users can view own profile" ON profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Users can update own profile" ON profiles FOR UPDATE USING (auth.uid() = id);
+CREATE POLICY "Users can insert own profile" ON profiles FOR INSERT WITH CHECK (auth.uid() = id);
+
+-- Trigger: auto-create profile on signup
+CREATE OR REPLACE FUNCTION handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO profiles (id, email, full_name, avatar_url)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
+    COALESCE(NEW.raw_user_meta_data->>'avatar_url', '')
+  );
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION handle_new_user();
+```
+
+### Auth Setup
+- Email/password signup & login
+- Google OAuth (social login button)
+- Magic link (passwordless email)
+- Session persistence with Supabase auth helpers
+- Protected routes: redirect to /onboarding if not completed, redirect to /auth if not logged in
+
+## ONBOARDING FLOW — 5 Slides (Horizontal Swipe)
+
+The onboarding is the HERO of this prompt. It must feel premium, cinematic, and exciting. Think "Apple product launch meets National Geographic Alaska documentary."
+
+### Slide 1: "Welcome to Alaska"
+- Full-screen animated aurora borealis gradient background (green → purple → blue shifting)
+- Parallax floating star dots
+- Large Alaska mountain silhouette at bottom (SVG, dark)
+- Logo: "Alaska RV Rent" with aurora shimmer text effect
+- Tagline: "Your Ultimate Alaska Road Trip Copilot"
+- Subtle floating snowflake particles
+- Swipe indicator arrow at bottom
+
+### Slide 2: "Choose Your Ride" (Fleet Preview)
+- 4 horizontal swipeable vehicle cards with glassmorphism
+- Each card: vehicle illustration/icon, name, price/day, capacity, key features
+- Cards: Class A Motorhome ($249) → Class C RV ($199) → Truck Camper ($169) → Campervan ($149)
+- Card tap animates a subtle glow/pulse
+- Background: softer aurora, mountain silhouette lower
+- Text: "From luxury motorhomes to nimble campervans — pick your perfect Alaska companion"
+
+### Slide 3: "Epic Paved Routes"
+- Mini animated map visualization showing Alaska highways lighting up one by one (like a circuit board powering on)
+- Route stats cards floating: "Parks Hwy: 360mi", "Seward Hwy: 125mi", "Sterling Hwy: 142mi"
+- Text: "6 stunning paved highways. Zero gravel. Pure adventure."
+- Icon badges: 🏔️ Denali, 🐋 Kenai Fjords, 🏙️ Fairbanks, 🧊 Glaciers
+- Background: subtle topographic map pattern
+
+### Slide 4: "Your Trip, Supercharged"
+- Feature grid with animated icons appearing one by one:
+  - 🗺️ Interactive Route Maps
+  - 🏕️ Campground Finder
+  - 🌌 Northern Lights Tracker
+  - 📅 Events & Activities
+  - ⛅ Real-Time Weather
+  - 📋 Trip Planner
+- Each feature card has glassmorphism + subtle float animation
+- Text: "Everything you need for the trip of a lifetime"
+
+### Slide 5: "Let's Go"
+- Clean centered layout
+- "What kind of traveler are you?" — 4 tappable cards:
+  - 🏔️ Adventurer (scenic routes, hiking, wildlife)
+  - 🛋️ Comfort Cruiser (full hookups, amenities, easy drives)
+  - 💰 Budget Explorer (best deals, free camping, tips)
+  - 👨‍👩‍👧‍👦 Family Voyager (kid-friendly, safe routes, activities)
+- Selection saves to profile.travel_style
+- Big CTA button: "Start My Alaska Adventure →" with aurora gradient + shimmer
+- Below: "Already have an account? Sign In"
+
+### Onboarding Technical Requirements
+- CSS snap-scroll horizontal container (scroll-snap-type: x mandatory)
+- Each slide is 100vw × 100vh
+- Dot indicators at bottom showing progress
+- Swipe gesture support + optional arrow navigation
+- Skip button in top-right corner
+- On completion: sets onboarding_completed = true in profiles table
+- Animations: Framer Motion variants with staggered children
+- Performance: all animations GPU-accelerated (transform + opacity only)
+
+## AUTH PAGE
+
+### Design
+- Split view on desktop (aurora animation left, form right)
+- Full-screen on mobile with aurora background behind form
+- Glassmorphism form card centered
+- Logo at top
+- Toggle between "Sign Up" and "Sign In" tabs
+- Fields: Email, Password (+ Full Name on signup)
+- "Continue with Google" social button with Google icon
+- "Send Magic Link" option below
+- Password visibility toggle
+- Form validation with inline error messages
+- Loading state with aurora shimmer on submit button
+
+## BOTTOM NAVIGATION (5 Tabs)
+
+```
+[ 🏠 Home ] [ 🗺️ Explore ] [ 📋 Planner ] [ 🎉 Events ] [ 👤 Profile ]
+```
+
+- Fixed bottom bar with glassmorphism bg
+- Active tab: aurora-green icon + label, slight scale-up
+- Inactive: frost gray icon, no label
+- Subtle haptic-style bounce on tap (scale animation)
+- Safe area padding for notch phones
+
+## DASHBOARD PAGE (Skeleton for Prompt 2)
+
+For now, create a beautiful placeholder dashboard with:
+- Greeting: "Good [morning/afternoon/evening], [name]! 👋"
+- "Your next adventure starts in X days" countdown (if booking exists — mock data for now)
+- Quick stats row: "0 Trips" | "0 Miles" | "0 Parks"
+- Section: "Popular Routes" — 3 horizontal scroll cards (mock: Parks Hwy, Seward Hwy, Sterling Hwy) with distance + thumbnail placeholder
+- Section: "Upcoming Events" — 2 cards (mock: Midnight Sun Festival, Alaska State Fair)
+- Section: "Northern Lights Forecast" — single card with "Coming in Prompt 6" placeholder
+- All sections use glassmorphism cards
+- Pull-to-refresh gesture hint
+
+## PROFILE PAGE
+
+- Avatar (with camera icon overlay to change)
+- Name, email display
+- "Travel Style" badge from onboarding selection
+- Settings section:
+  - Notifications toggle
+  - Units (mi/km) toggle
+  - Dark mode (always dark for now, toggle placeholder)
+  - About Alaska RV Rent
+  - Help & Support
+  - Sign Out button (red, bottom)
+- Version number at very bottom: "v1.0.0 — Prompt 1/9"
+
+## CRITICAL IMPLEMENTATION NOTES
+
+1. **Mobile-first**: Design for 375px width first, scale up
+2. **Dark theme ONLY** for now (Alaska midnight sky aesthetic)
+3. **All animations must be smooth 60fps** — use transform/opacity only, will-change hints
+4. **No placeholder images**: Use SVG illustrations, gradient backgrounds, and Lucide icons for vehicle representations
+5. **Supabase**: Initialize client with environment variables (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)
+6. **TypeScript strict**: No `any` types, proper interfaces for all data shapes
+7. **Error boundaries**: Wrap routes in error boundary component
+8. **Loading states**: Shimmer skeletons for all async content
+9. **The app must feel PREMIUM** — like opening a luxury travel concierge app, not a generic booking tool
+10. **Smooth transitions**: Every page change animates with Framer Motion (slide from right for forward, left for back)
+
+## ENV VARIABLES NEEDED
+```
+VITE_SUPABASE_URL=https://[project-id].supabase.co
+VITE_SUPABASE_ANON_KEY=[anon-key]
+```
+
+## WHAT SUCCESS LOOKS LIKE
+When this prompt is done, the user should be able to:
+1. Open the app and see a stunning aurora-themed onboarding with 5 swipeable slides
+2. Choose their traveler type
+3. Sign up / sign in with email or Google
+4. Land on a beautiful dark-themed dashboard with placeholder content
+5. Navigate between 5 tabs via bottom nav
+6. Visit their profile page
+7. Everything feels smooth, polished, and premium — like a $50M startup's app, not a weekend project
+
+---
+
+*This is Prompt 1 of 9. Next prompts will build: Dashboard+Bookings (2), Routes+Maps (3), Parks+Campgrounds (4), Events+Activities (5), Weather+Aurora (6), Trip Planner (7), Social+Gallery (8), Polish+PWA (9).*
