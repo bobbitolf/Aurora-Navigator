@@ -7,8 +7,11 @@ import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { GlassCard } from "@/components/GlassCard";
+import { SocialView } from "@/components/SocialView";
 import { useAuth } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
+
+type ProfileView = "profile" | "social";
 
 const TRAVEL_STYLE_LABELS: Record<string, { label: string; icon: string; color: string }> = {
   adventure: { label: "Adventurer", icon: "compass", color: Colors.auroraGreen },
@@ -20,6 +23,7 @@ const TRAVEL_STYLE_LABELS: Record<string, { label: string; icon: string; color: 
 export default function ProfileScreen() {
   const { user, signOut, updateProfile } = useAuth();
   const insets = useSafeAreaInsets();
+  const [profileView, setProfileView] = useState<ProfileView>("profile");
   const [notifications, setNotifications] = useState(user?.notificationsEnabled ?? true);
   const [metric, setMetric] = useState(user?.useMetric ?? false);
 
@@ -87,6 +91,27 @@ export default function ProfileScreen() {
           )}
         </Animated.View>
 
+        <Animated.View entering={FadeInDown.delay(150).duration(500)} style={styles.viewToggle}>
+          <Pressable
+            onPress={() => setProfileView("profile")}
+            style={[styles.viewToggleBtn, profileView === "profile" && styles.viewToggleBtnActive]}
+          >
+            <Ionicons name="person-outline" size={16} color={profileView === "profile" ? Colors.auroraGreen : Colors.frost} />
+            <Text style={[styles.viewToggleLabel, profileView === "profile" && styles.viewToggleLabelActive]}>Settings</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setProfileView("social")}
+            style={[styles.viewToggleBtn, profileView === "social" && styles.viewToggleBtnActive]}
+          >
+            <Ionicons name="people-outline" size={16} color={profileView === "social" ? Colors.auroraGreen : Colors.frost} />
+            <Text style={[styles.viewToggleLabel, profileView === "social" && styles.viewToggleLabelActive]}>Social</Text>
+          </Pressable>
+        </Animated.View>
+
+        {profileView === "social" && <SocialView />}
+
+        {profileView === "profile" && (
+        <>
         <Animated.View entering={FadeInDown.delay(200).duration(600)}>
           <Text style={styles.sectionTitle}>Settings</Text>
           <GlassCard style={styles.settingsCard}>
@@ -158,8 +183,10 @@ export default function ProfileScreen() {
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
         </Animated.View>
+        </>
+        )}
 
-        <Text style={styles.versionText}>v1.0.0 — Prompt 1/9</Text>
+        <Text style={styles.versionText}>v1.0.0 — Prompt 8/9</Text>
       </ScrollView>
     </View>
   );
@@ -177,6 +204,11 @@ const styles = StyleSheet.create({
   profileEmail: { fontFamily: "DMSans_400Regular", fontSize: 14, color: Colors.frost },
   travelBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, marginTop: 4 },
   travelBadgeText: { fontFamily: "Outfit_600SemiBold", fontSize: 13 },
+  viewToggle: { flexDirection: "row", gap: 6, backgroundColor: Colors.glass, borderRadius: 14, padding: 4, borderWidth: 1, borderColor: Colors.glassBorder },
+  viewToggleBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: 10 },
+  viewToggleBtnActive: { backgroundColor: Colors.auroraGreen + "15", borderWidth: 1, borderColor: Colors.auroraGreen + "25" },
+  viewToggleLabel: { fontFamily: "Outfit_600SemiBold", fontSize: 13, color: Colors.frost },
+  viewToggleLabelActive: { color: Colors.auroraGreen },
   sectionTitle: { fontFamily: "Outfit_600SemiBold", fontSize: 18, color: Colors.snow },
   settingsCard: { padding: 4 },
   settingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 14, paddingHorizontal: 12 },

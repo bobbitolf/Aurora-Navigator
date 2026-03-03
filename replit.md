@@ -25,7 +25,7 @@ app/
     explore.tsx        # Route engine, map, comparison, weather + aurora tracker
     planner.tsx        # Campgrounds + Itinerary builder (top-level toggle)
     events.tsx         # Events & Activities calendar (calendar/category/wildlife views)
-    profile.tsx        # User profile & settings
+    profile.tsx        # Settings + Social view (photos, stories, tips, reviews, badges)
 
 components/
   AuroraBackground.tsx    # Animated aurora borealis gradient background
@@ -46,6 +46,7 @@ components/
   CampgroundComparison.tsx # Side-by-side campground comparison table
   WeatherAuroraView.tsx   # Weather, Aurora tracker, Daylight hours (3 sub-views)
   ItineraryBuilder.tsx    # Trip planner with 5 pre-built itineraries, day cards, cost breakdown
+  SocialView.tsx          # Social hub: photos, stories, tips, reviews, badges, stats
   ErrorBoundary.tsx       # Error boundary wrapper
   ErrorFallback.tsx       # Error fallback UI
 
@@ -61,6 +62,7 @@ lib/
   events-data.ts       # 14 events, 4 salmon runs, 5 wildlife seasons (May–Sep 2026)
   weather-data.ts      # 6 location forecasts, aurora data, 6 viewing spots, daylight data
   itinerary-data.ts    # 5 pre-built itineraries with day-by-day stops, costs, routes
+  social-data.ts       # Photos, stories, tips, reviews, badges, stats, traveler of month
   query-client.ts      # React Query configuration
 
 constants/
@@ -141,6 +143,18 @@ Planner tab now has top-level toggle: Campgrounds | Itineraries.
 
 Each itinerary has: day-by-day cards (expandable), timeline stops with icons, cost breakdown (fuel/camping/activities bar chart), overnight locations, driving distances and times.
 
+## Social + Reviews + Photo Gallery
+Profile tab now has Settings | Social toggle.
+
+Social view includes 5 sub-views:
+- **Photos**: 9 trip photos in 3-column grid (gradient tiles with icons), expandable with captions, location, likes, hashtags, route/campground tags
+- **Stories**: 3 trip stories (expandable to full body), Traveler of the Month card (Sarah & Mike, 2,340 mi, 8 parks), likes/comments
+- **Tips**: 8 community tips from fellow RVers, categorized (Driving, Camping, Wildlife, Weather, Food, Gear), upvote counts
+- **Reviews**: 6 reviews for campgrounds and routes, star ratings (1-5), review titles and bodies, helpful counts, RV type tags
+- **Badges**: 12 achievement badges across 4 tiers (Bronze, Silver, Gold, Aurora), 8 earned with checkmarks, 4 in-progress with progress bars
+
+Traveler Stats grid: Miles Driven (1,247), Parks Visited (5), Campgrounds (8), Routes Done (3), Wildlife Spotted (15), Sunsets (9)
+
 ## Build Status
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
@@ -149,4 +163,5 @@ Each itinerary has: day-by-day cards (expandable), timeline stops with icons, co
 - Prompt 5/9: Events & Activities Calendar (COMPLETE)
 - Prompt 6/9: Weather + Northern Lights Tracker (COMPLETE)
 - Prompt 7/9: Trip Planner + Itinerary Builder (COMPLETE)
-- Prompts 8-9: Future development
+- Prompt 8/9: Social + Reviews + Photo Gallery (COMPLETE)
+- Prompt 9: Future development
