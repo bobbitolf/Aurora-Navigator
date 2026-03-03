@@ -23,7 +23,7 @@ app/
     _layout.tsx        # 5-tab navigation (Home, Explore, Planner, Events, Profile)
     index.tsx          # Dashboard with booking data, countdown, vehicle cards
     explore.tsx        # Route engine with map, detail cards, comparison
-    planner.tsx        # Trip planner with templates
+    planner.tsx        # Parks & Campgrounds database (browse/search/compare)
     events.tsx         # Seasonal events calendar
     profile.tsx        # User profile & settings
 
@@ -41,6 +41,9 @@ components/
   RouteDetailCard.tsx     # Route detail with tabs (Overview, Segments, Gas, POIs)
   RouteComparison.tsx     # Side-by-side route comparison table
   ElevationProfile.tsx    # Visual elevation chart
+  CampgroundCard.tsx      # Campground card (amenities, availability, match score)
+  CampgroundDetail.tsx    # Full campground detail view (stats, amenities, reviews)
+  CampgroundComparison.tsx # Side-by-side campground comparison table
   ErrorBoundary.tsx       # Error boundary wrapper
   ErrorFallback.tsx       # Error fallback UI
 
@@ -52,6 +55,7 @@ lib/
   types.ts             # TypeScript interfaces
   data.ts              # Fleet data (4 vehicles), demo booking/activity generators
   routes-data.ts       # 6 Alaska highway routes with segments, gas, POIs, elevation
+  parks-data.ts        # 6 parks, 12 campgrounds with amenities, availability, reviews, match scoring
   query-client.ts      # React Query configuration
 
 constants/
@@ -79,7 +83,16 @@ constants/
 - Richardson Highway (AK-4): Glennallen→Valdez, 115mi, RV Challenging
 - Kenai Spur Highway: Sterling→Captain Cook SRA, 35mi, RV Very Easy
 
-Each route includes: segments with mile markers, gas station database, POIs (scenic/wildlife/glacier/camping/town/fishing), elevation profile, RV difficulty rating, best travel months.
+## Parks & Campgrounds Database
+6 parks with 12 campgrounds:
+- **Denali NP**: Riley Creek (147 sites, $33, full hookups), Savage River (33 sites, $28), Teklanika (53 sites, $25, tent-only)
+- **Kenai Fjords NP**: Exit Glacier (12 sites, $20, tent-only, first-come)
+- **Chugach SP**: Eklutna Lake (50 sites, $20), Bird Creek (28 sites, $25)
+- **Matanuska Glacier**: Glacier State Rec (12 sites, $20), Long Lake (9 sites, $15)
+- **Wrangell-St. Elias**: Copper Center (40 sites, $40, full hookups, WiFi)
+- **Kenai NWR**: Russian River (83 sites, $28, salmon fishing), Hidden Lake (44 sites, $15), Skilak Lake (30 sites, $15)
+
+Features: amenity icons (hookups/dump/wifi/cell/pets/showers/etc), live-feel availability dots (green/yellow/red), "perfect match" scoring based on TravelStyle (adventure/comfort/budget/family), "Near Your Route" smart filter, campground comparison tool, reviews, reservation links.
 
 ## Booking System
 - User-scoped data (AsyncStorage keyed by userId)
@@ -91,4 +104,5 @@ Each route includes: segments with mile markers, gas station database, POIs (sce
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
 - Prompt 3/9: Route Engine + Interactive Map (COMPLETE)
-- Prompts 4-9: Future development
+- Prompt 4/9: Parks & Campgrounds Database (COMPLETE)
+- Prompts 5-9: Future development
