@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect, useMemo } from "react";
 import {
   StyleSheet,
   View,
@@ -14,11 +14,21 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
+import Animated, {
+  FadeInDown,
+  FadeInUp,
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withDelay,
+  Easing,
+} from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { AuroraBackground } from "@/components/AuroraBackground";
 import { StarField } from "@/components/StarField";
 import { GlassCard } from "@/components/GlassCard";
+import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { useAuth } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 import type { TravelStyle } from "@/lib/types";
@@ -62,6 +72,66 @@ function MountainSilhouette() {
       <View style={styles.mountainPeak2} />
       <View style={styles.mountainPeak3} />
       <View style={styles.mountainBase} />
+    </View>
+  );
+}
+
+const CONFETTI_COLORS = [Colors.auroraGreen, Colors.auroraBlue, Colors.auroraPurple, Colors.gold, Colors.auroraPink];
+
+function ConfettiParticle({ index }: { index: number }) {
+  const x = useMemo(() => Math.random() * width, []);
+  const startY = useMemo(() => -20 - Math.random() * 60, []);
+  const size = useMemo(() => 4 + Math.random() * 6, []);
+  const color = useMemo(() => CONFETTI_COLORS[index % CONFETTI_COLORS.length], []);
+  const dur = useMemo(() => 3000 + Math.random() * 3000, []);
+  const delay = useMemo(() => index * 120, []);
+  const isRound = useMemo(() => Math.random() > 0.5, []);
+
+  const translateY = useSharedValue(startY);
+  const opacity = useSharedValue(0);
+  const rotate = useSharedValue(0);
+
+  useEffect(() => {
+    opacity.value = withDelay(delay, withTiming(1, { duration: 300 }));
+    translateY.value = withDelay(
+      delay,
+      withRepeat(withTiming(height * 0.7, { duration: dur, easing: Easing.out(Easing.quad) }), -1, false),
+    );
+    rotate.value = withDelay(
+      delay,
+      withRepeat(withTiming(360, { duration: dur * 0.8, easing: Easing.linear }), -1, false),
+    );
+  }, []);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }, { rotate: `${rotate.value}deg` }],
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        {
+          position: "absolute",
+          left: x,
+          top: 0,
+          width: size,
+          height: isRound ? size : size * 2,
+          borderRadius: isRound ? size / 2 : 2,
+          backgroundColor: color,
+        },
+        animStyle,
+      ]}
+    />
+  );
+}
+
+function ConfettiBurst() {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {Array.from({ length: 20 }).map((_, i) => (
+        <ConfettiParticle key={i} index={i} />
+      ))}
     </View>
   );
 }
@@ -230,11 +300,12 @@ export default function OnboardingScreen() {
 
         {/* Slide 5: Get Started */}
         <View style={styles.slide}>
+          {currentIndex === 4 && <ConfettiBurst />}
           <View style={styles.slideContent}>
             <Text style={styles.slideTitle}>What kind of traveler are you?</Text>
             <View style={styles.travelerGrid}>
               {TRAVELER_TYPES.map((t) => (
-                <Pressable key={t.style} onPress={() => handleSelectStyle(t.style)}>
+                <AnimatedPressable key={t.style} onPress={() => handleSelectStyle(t.style)} scaleDown={0.97}>
                   <GlassCard
                     style={[
                       styles.travelerCard,
@@ -252,17 +323,14 @@ export default function OnboardingScreen() {
                       <Ionicons name="checkmark-circle" size={22} color={Colors.auroraGreen} />
                     )}
                   </GlassCard>
-                </Pressable>
+                </AnimatedPressable>
               ))}
             </View>
-            <Pressable
+            <AnimatedPressable
               onPress={handleComplete}
               disabled={!selectedStyle}
-              style={({ pressed }) => [
-                styles.ctaButton,
-                !selectedStyle && styles.ctaButtonDisabled,
-                pressed && !!selectedStyle && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-              ]}
+              haptic="medium"
+              style={[styles.ctaButton, !selectedStyle && styles.ctaButtonDisabled]}
             >
               <LinearGradient
                 colors={selectedStyle ? [Colors.auroraGreen, Colors.auroraBlue] : [Colors.glacier, Colors.glacier]}
@@ -273,7 +341,7 @@ export default function OnboardingScreen() {
                 <Text style={styles.ctaText}>Start My Alaska Adventure</Text>
                 <Ionicons name="arrow-forward" size={20} color="#fff" />
               </LinearGradient>
-            </Pressable>
+            </AnimatedPressable>
             <Pressable onPress={() => router.replace("/auth")} style={styles.signInLink}>
               <Text style={styles.signInText}>Already have an account? Sign In</Text>
             </Pressable>

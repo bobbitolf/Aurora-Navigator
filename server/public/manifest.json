@@ -1,0 +1,25 @@
+{
+  "name": "Alaska RV Rent",
+  "short_name": "Alaska RV",
+  "description": "Your ultimate Alaska RV road trip companion. Routes, campgrounds, aurora tracker, events, and trip planning.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1120",
+  "theme_color": "#0B1120",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/assets/images/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/images/favicon.png",
+      "sizes": "48x48",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "categories": ["travel", "navigation", "lifestyle"]
+}

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 import { GlassCard } from "@/components/GlassCard";
 import Colors from "@/constants/colors";
 import {
@@ -267,8 +268,11 @@ export default function EventsScreen() {
           ]).map((mode) => (
             <Pressable
               key={mode.key}
-              onPress={() => setViewMode(mode.key)}
-              style={[styles.toggleBtn, viewMode === mode.key && styles.toggleBtnActive]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setViewMode(mode.key);
+              }}
+              style={({ pressed }) => [styles.toggleBtn, viewMode === mode.key && styles.toggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
             >
               <Ionicons
                 name={mode.icon as any}
@@ -322,8 +326,11 @@ export default function EventsScreen() {
                 {MONTHS.map((m) => (
                   <Pressable
                     key={m.num}
-                    onPress={() => setSelectedMonth(m.num)}
-                    style={[styles.monthBtn, selectedMonth === m.num && styles.monthBtnActive]}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setSelectedMonth(m.num);
+                    }}
+                    style={({ pressed }) => [styles.monthBtn, selectedMonth === m.num && styles.monthBtnActive, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={[styles.monthBtnText, selectedMonth === m.num && styles.monthBtnTextActive]}>
                       {m.short}
@@ -369,8 +376,11 @@ export default function EventsScreen() {
               contentContainerStyle={styles.categoryRow}
             >
               <Pressable
-                onPress={() => setSelectedCategory("all")}
-                style={[styles.catChip, selectedCategory === "all" && styles.catChipActive]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelectedCategory("all");
+                }}
+                style={({ pressed }) => [styles.catChip, selectedCategory === "all" && styles.catChipActive, pressed && { opacity: 0.7 }]}
               >
                 <Ionicons name="apps-outline" size={12} color={selectedCategory === "all" ? Colors.auroraGreen : Colors.frost} />
                 <Text style={[styles.catChipText, selectedCategory === "all" && styles.catChipTextActive]}>All</Text>
@@ -378,8 +388,11 @@ export default function EventsScreen() {
               {categories.map(([key, meta]) => (
                 <Pressable
                   key={key}
-                  onPress={() => setSelectedCategory(key)}
-                  style={[
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setSelectedCategory(key);
+                  }}
+                  style={({ pressed }) => [
                     styles.catChip,
                     selectedCategory === key && { backgroundColor: meta.color + "15", borderColor: meta.color + "40" },
                   ]}

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 import { GlassCard } from "@/components/GlassCard";
 import { CampgroundCard } from "@/components/CampgroundCard";
 import { CampgroundDetail } from "@/components/CampgroundDetail";
@@ -124,15 +125,21 @@ export default function PlannerScreen() {
 
         <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.topToggle}>
           <Pressable
-            onPress={() => setTopView("campgrounds")}
-            style={[styles.topToggleBtn, topView === "campgrounds" && styles.topToggleBtnActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setTopView("campgrounds");
+            }}
+            style={({ pressed }) => [styles.topToggleBtn, topView === "campgrounds" && styles.topToggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}
           >
             <Ionicons name="trail-sign-outline" size={16} color={topView === "campgrounds" ? Colors.auroraGreen : Colors.frost} />
             <Text style={[styles.topToggleLabel, topView === "campgrounds" && styles.topToggleLabelActive]}>Campgrounds</Text>
           </Pressable>
           <Pressable
-            onPress={() => setTopView("itineraries")}
-            style={[styles.topToggleBtn, topView === "itineraries" && styles.topToggleBtnActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setTopView("itineraries");
+            }}
+            style={({ pressed }) => [styles.topToggleBtn, topView === "itineraries" && styles.topToggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}
           >
             <Ionicons name="map-outline" size={16} color={topView === "itineraries" ? Colors.auroraGreen : Colors.frost} />
             <Text style={[styles.topToggleLabel, topView === "itineraries" && styles.topToggleLabelActive]}>Itineraries</Text>
@@ -152,8 +159,11 @@ export default function PlannerScreen() {
             return (
               <Pressable
                 key={mode}
-                onPress={() => setViewMode(mode)}
-                style={[styles.toggleBtn, viewMode === mode && styles.toggleBtnActive]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setViewMode(mode);
+                }}
+                style={({ pressed }) => [styles.toggleBtn, viewMode === mode && styles.toggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
               >
                 <Ionicons
                   name={icons[mode] as any}
@@ -198,8 +208,11 @@ export default function PlannerScreen() {
               {filterOptions.map((opt) => (
                 <Pressable
                   key={opt.key}
-                  onPress={() => setFilterType(opt.key)}
-                  style={[styles.filterChip, filterType === opt.key && styles.filterChipActive]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setFilterType(opt.key);
+                  }}
+                  style={({ pressed }) => [styles.filterChip, filterType === opt.key && styles.filterChipActive, pressed && { opacity: 0.7 }]}
                 >
                   <Ionicons
                     name={opt.icon as any}

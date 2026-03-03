@@ -1,7 +1,7 @@
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import * as Haptics from "expo-haptics";
+import { AnimatedPressable } from "@/components/AnimatedPressable";
 import Colors from "@/constants/colors";
 
 const ACTIONS = [
@@ -12,17 +12,14 @@ const ACTIONS = [
 ] as const;
 
 export function QuickActions() {
-  function handlePress(id: string) {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }
-
   return (
     <Animated.View entering={FadeInDown.delay(200).duration(500)} style={styles.container}>
       {ACTIONS.map((action) => (
-        <Pressable
+        <AnimatedPressable
           key={action.id}
-          onPress={() => handlePress(action.id)}
-          style={({ pressed }) => [styles.actionBtn, pressed && styles.actionPressed]}
+          onPress={() => {}}
+          style={styles.actionBtn}
+          scaleDown={0.9}
         >
           <View style={[styles.iconCircle, { backgroundColor: action.color + "15" }]}>
             {action.family === "material" ? (
@@ -32,7 +29,7 @@ export function QuickActions() {
             )}
           </View>
           <Text style={styles.actionLabel}>{action.label}</Text>
-        </Pressable>
+        </AnimatedPressable>
       ))}
     </Animated.View>
   );
@@ -47,9 +44,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flex: 1,
-  },
-  actionPressed: {
-    opacity: 0.7,
   },
   iconCircle: {
     width: 52,

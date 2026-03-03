@@ -6,6 +6,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBooking } from "@/contexts/BookingContext";
 import { GlassCard } from "@/components/GlassCard";
+import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { TripCountdown } from "@/components/TripCountdown";
 import { BookingStatusTracker } from "@/components/BookingStatusTracker";
 import { VehicleCard } from "@/components/VehicleCard";
@@ -52,9 +53,9 @@ export default function DashboardScreen() {
             <Text style={styles.greeting}>{getGreeting()},</Text>
             <Text style={styles.userName}>{firstName}</Text>
           </View>
-          <Pressable style={styles.notifButton}>
+          <AnimatedPressable style={styles.notifButton} scaleDown={0.88}>
             <Ionicons name="notifications-outline" size={22} color={Colors.snow} />
-          </Pressable>
+          </AnimatedPressable>
         </Animated.View>
 
         {activeBooking && (
@@ -190,17 +191,19 @@ export default function DashboardScreen() {
 
 function FleetPreviewCard({ vehicle }: { vehicle: typeof FLEET[number] }) {
   return (
-    <GlassCard style={styles.fleetCard}>
-      <View style={[styles.fleetIconCircle, { backgroundColor: vehicle.accentColor + "18" }]}>
-        <MaterialCommunityIcons name={vehicle.iconName as any} size={24} color={vehicle.accentColor} />
-      </View>
-      <Text style={styles.fleetName}>{vehicle.name}</Text>
-      <Text style={styles.fleetType}>{vehicle.length} · Sleeps {vehicle.sleeps}</Text>
-      <View style={styles.fleetPriceRow}>
-        <Text style={[styles.fleetPrice, { color: vehicle.accentColor }]}>${vehicle.pricePerDay}</Text>
-        <Text style={styles.fleetPriceUnit}>/day</Text>
-      </View>
-    </GlassCard>
+    <AnimatedPressable scaleDown={0.95} haptic="light">
+      <GlassCard style={styles.fleetCard}>
+        <View style={[styles.fleetIconCircle, { backgroundColor: vehicle.accentColor + "18" }]}>
+          <MaterialCommunityIcons name={vehicle.iconName as any} size={24} color={vehicle.accentColor} />
+        </View>
+        <Text style={styles.fleetName}>{vehicle.name}</Text>
+        <Text style={styles.fleetType}>{vehicle.length} · Sleeps {vehicle.sleeps}</Text>
+        <View style={styles.fleetPriceRow}>
+          <Text style={[styles.fleetPrice, { color: vehicle.accentColor }]}>${vehicle.pricePerDay}</Text>
+          <Text style={styles.fleetPriceUnit}>/day</Text>
+        </View>
+      </GlassCard>
+    </AnimatedPressable>
   );
 }
 

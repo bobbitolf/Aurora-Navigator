@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 import { GlassCard } from "@/components/GlassCard";
 import { RouteMap } from "@/components/RouteMap";
 import { RouteDetailCard } from "@/components/RouteDetailCard";
@@ -61,8 +62,11 @@ export default function ExploreScreen() {
             return (
               <Pressable
                 key={mode}
-                onPress={() => setViewMode(mode)}
-                style={[styles.toggleBtn, viewMode === mode && styles.toggleBtnActive]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setViewMode(mode);
+                }}
+                style={({ pressed }) => [styles.toggleBtn, viewMode === mode && styles.toggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
               >
                 <Ionicons
                   name={icons[mode] as any}

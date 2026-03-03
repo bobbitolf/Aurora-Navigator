@@ -93,15 +93,21 @@ export default function ProfileScreen() {
 
         <Animated.View entering={FadeInDown.delay(150).duration(500)} style={styles.viewToggle}>
           <Pressable
-            onPress={() => setProfileView("profile")}
-            style={[styles.viewToggleBtn, profileView === "profile" && styles.viewToggleBtnActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setProfileView("profile");
+            }}
+            style={({ pressed }) => [styles.viewToggleBtn, profileView === "profile" && styles.viewToggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}
           >
             <Ionicons name="person-outline" size={16} color={profileView === "profile" ? Colors.auroraGreen : Colors.frost} />
             <Text style={[styles.viewToggleLabel, profileView === "profile" && styles.viewToggleLabelActive]}>Settings</Text>
           </Pressable>
           <Pressable
-            onPress={() => setProfileView("social")}
-            style={[styles.viewToggleBtn, profileView === "social" && styles.viewToggleBtnActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setProfileView("social");
+            }}
+            style={({ pressed }) => [styles.viewToggleBtn, profileView === "social" && styles.viewToggleBtnActive, pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}
           >
             <Ionicons name="people-outline" size={16} color={profileView === "social" ? Colors.auroraGreen : Colors.frost} />
             <Text style={[styles.viewToggleLabel, profileView === "social" && styles.viewToggleLabelActive]}>Social</Text>
@@ -186,7 +192,7 @@ export default function ProfileScreen() {
         </>
         )}
 
-        <Text style={styles.versionText}>v1.0.0 — Prompt 8/9</Text>
+        <Text style={styles.versionText}>v1.0.0 — Alaska RV Rent 2026</Text>
       </ScrollView>
     </View>
   );

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Pressable, Dimensions } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 import { GlassCard } from "@/components/GlassCard";
 import Colors from "@/constants/colors";
 import {
@@ -23,7 +24,10 @@ function PhotoGridItem({ photo, index }: { photo: TripPhoto; index: number }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <Animated.View entering={FadeInDown.delay(index * 40).duration(300)}>
-      <Pressable onPress={() => setExpanded(!expanded)}>
+      <Pressable onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        setExpanded(!expanded);
+      }}>
         <View style={pgStyles.item}>
           <LinearGradient
             colors={photo.gradient}
@@ -371,8 +375,11 @@ export function SocialView() {
         {subTabs.map((tab) => (
           <Pressable
             key={tab.key}
-            onPress={() => setSubView(tab.key)}
-            style={[styles.subTab, subView === tab.key && styles.subTabActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setSubView(tab.key);
+            }}
+            style={({ pressed }) => [styles.subTab, subView === tab.key && styles.subTabActive, pressed && { opacity: 0.7 }]}
           >
             <Ionicons name={tab.icon as any} size={14} color={subView === tab.key ? Colors.auroraGreen : Colors.frost} />
             <Text style={[styles.subTabText, subView === tab.key && styles.subTabTextActive]}>{tab.label}</Text>

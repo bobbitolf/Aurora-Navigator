@@ -16,10 +16,12 @@ interface StarProps {
   y: number;
   size: number;
   delay: number;
+  drift: number;
 }
 
-function Star({ x, y, size, delay }: StarProps) {
-  const opacity = useSharedValue(0.2);
+function Star({ x, y, size, delay, drift }: StarProps) {
+  const opacity = useSharedValue(0.15);
+  const translateY = useSharedValue(0);
 
   useEffect(() => {
     opacity.value = withDelay(
@@ -30,10 +32,19 @@ function Star({ x, y, size, delay }: StarProps) {
         true,
       ),
     );
+    translateY.value = withDelay(
+      delay,
+      withRepeat(
+        withTiming(drift, { duration: 8000 + Math.random() * 6000, easing: Easing.inOut(Easing.ease) }),
+        -1,
+        true,
+      ),
+    );
   }, []);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
   }));
 
   return (
@@ -61,8 +72,9 @@ export function StarField({ count = 40 }: { count?: number }) {
       result.push({
         x: Math.random() * width,
         y: Math.random() * height,
-        size: 1 + Math.random() * 2,
+        size: 1 + Math.random() * 2.5,
         delay: Math.random() * 3000,
+        drift: (Math.random() - 0.5) * 20,
       });
     }
     return result;
