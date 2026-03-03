@@ -8,6 +8,7 @@ Premium companion app for Alaska RV Rent — an RV rental company in Anchorage, 
 - **State**: AsyncStorage for persistence, React Context for auth + bookings
 - **Fonts**: Outfit (headers), DM Sans (body)
 - **Styling**: StyleSheet with Alaska Aurora design system (dark theme, glassmorphism)
+- **Maps**: react-native-maps@1.18.0 (native), custom web fallback (RouteMap.web.tsx)
 - **Backend**: Express on port 5000 (landing page + API shell)
 - **Frontend Dev Server**: Expo on port 8081
 
@@ -21,7 +22,7 @@ app/
   (tabs)/
     _layout.tsx        # 5-tab navigation (Home, Explore, Planner, Events, Profile)
     index.tsx          # Dashboard with booking data, countdown, vehicle cards
-    explore.tsx        # Alaska highways & campgrounds
+    explore.tsx        # Route engine with map, detail cards, comparison
     planner.tsx        # Trip planner with templates
     events.tsx         # Seasonal events calendar
     profile.tsx        # User profile & settings
@@ -30,11 +31,16 @@ components/
   AuroraBackground.tsx    # Animated aurora borealis gradient background
   StarField.tsx           # Parallax twinkling star particles
   GlassCard.tsx           # Glassmorphism card component
-  VehicleCard.tsx         # RV vehicle card with 3D flip animation (front: overview, back: full specs)
-  TripCountdown.tsx       # Animated trip countdown timer (Days/Hours/Min/Sec)
-  BookingStatusTracker.tsx # Booking progress bar (Confirmed→Pickup→On Road→Return→Done)
-  QuickActions.tsx        # Quick action buttons (Fleet, Routes, Checklist, Support)
-  ActivityFeed.tsx        # Recent activity feed with relative timestamps
+  VehicleCard.tsx         # RV vehicle card with 3D flip animation
+  TripCountdown.tsx       # Animated trip countdown timer
+  BookingStatusTracker.tsx # Booking progress bar
+  QuickActions.tsx        # Quick action buttons
+  ActivityFeed.tsx        # Recent activity feed
+  RouteMap.tsx            # Native MapView with polylines, markers
+  RouteMap.web.tsx        # Web fallback: animated route lines
+  RouteDetailCard.tsx     # Route detail with tabs (Overview, Segments, Gas, POIs)
+  RouteComparison.tsx     # Side-by-side route comparison table
+  ElevationProfile.tsx    # Visual elevation chart
   ErrorBoundary.tsx       # Error boundary wrapper
   ErrorFallback.tsx       # Error fallback UI
 
@@ -43,8 +49,9 @@ contexts/
   BookingContext.tsx    # Booking state management (user-scoped, AsyncStorage-backed)
 
 lib/
-  types.ts             # TypeScript interfaces (UserProfile, RVVehicle, Booking, ActivityItem)
+  types.ts             # TypeScript interfaces
   data.ts              # Fleet data (4 vehicles), demo booking/activity generators
+  routes-data.ts       # 6 Alaska highway routes with segments, gas, POIs, elevation
   query-client.ts      # React Query configuration
 
 constants/
@@ -64,6 +71,16 @@ constants/
 - Tundra Scout (Truck Camper, $169/day, sleeps 2, 11ft)
 - Aurora Van (Campervan, $149/day, sleeps 2, 19ft)
 
+## Route Engine (6 Highways)
+- Parks Highway (AK-3): Anchorage→Fairbanks, 360mi, RV Easy
+- Seward Highway (AK-1/9): Anchorage→Seward, 125mi, Scenic Byway
+- Sterling Highway (AK-1): Tern Lake→Homer, 142mi
+- Glenn Highway (AK-1): Anchorage→Glennallen, 189mi, Scenic Byway, RV Moderate
+- Richardson Highway (AK-4): Glennallen→Valdez, 115mi, RV Challenging
+- Kenai Spur Highway: Sterling→Captain Cook SRA, 35mi, RV Very Easy
+
+Each route includes: segments with mile markers, gas station database, POIs (scenic/wildlife/glacier/camping/town/fishing), elevation profile, RV difficulty rating, best travel months.
+
 ## Booking System
 - User-scoped data (AsyncStorage keyed by userId)
 - Demo booking auto-created on first login (Glacier Cruiser, 7-day Parks Highway trip)
@@ -73,4 +90,5 @@ constants/
 ## Build Status
 - Prompt 1/9: Foundation + Onboarding + Auth + Design System (COMPLETE)
 - Prompt 2/9: Dashboard + Booking Integration (COMPLETE)
-- Prompts 3-9: Future development
+- Prompt 3/9: Route Engine + Interactive Map (COMPLETE)
+- Prompts 4-9: Future development

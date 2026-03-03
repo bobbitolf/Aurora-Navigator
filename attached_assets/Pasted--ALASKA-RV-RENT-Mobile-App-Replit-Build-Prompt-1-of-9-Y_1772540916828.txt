@@ -1,0 +1,593 @@
+# 🏔️ ALASKA RV RENT — Mobile App (Replit Build — Prompt 1 of 9)
+
+## YOUR MISSION
+Build the most beautiful, immersive travel companion app for **Alaska RV Rent** (alaskarvrent.com) — a motorhome rental company for adventurers exploring Alaska. The app connects to the web platform: when someone rents a motorhome, their deal appears in-app with routes, maps, campgrounds, events, park info, and trip planning tools.
+
+This app should feel like **entering a living storybook** about Alaska — not a rental booking UI. Every screen should make users feel the magic of Alaska: the aurora borealis, the endless wilderness, the call of adventure.
+
+---
+
+## DESIGN SYSTEM — "Alaska Aurora"
+
+### Palette
+```
+--color-midnight: #0A0E1A       /* Deep midnight sky */
+--color-deep-navy: #0D1B2A      /* Ocean depths */
+--color-aurora-green: #00FFB2   /* Glowing aurora strand */
+--color-aurora-teal: #00D4FF    /* Aurora shimmer */
+--color-aurora-violet: #A855F7  /* Aurora purple */
+--color-aurora-pink: #FF6B9D    /* Sunset glow */
+--color-gold: #FFB830           /* Midnight sun gold */
+--color-snow: #F0F4FF           /* Clean snow text */
+--color-glass: rgba(255,255,255,0.06)  /* Glass surface */
+--color-glass-border: rgba(255,255,255,0.12)
+```
+
+### Typography
+- **Display font**: `Playfair Display` (headings, hero text — elegant, adventurous)
+- **Body font**: `DM Sans` (clean, readable, friendly)
+- **Mono**: `JetBrains Mono` (prices, distances, coordinates)
+
+### Core Visual Language
+- **Aurora BG**: Animated CSS gradient mesh that slowly shifts (like real aurora) — green/teal/violet waves moving across midnight sky
+- **Glassmorphism cards**: `backdrop-filter: blur(20px)` + `background: var(--color-glass)` + subtle border
+- **Particle field**: Small floating dots (stars) on dark screens — CSS animation, 30-40 particles
+- **Photo textures**: Fullscreen Alaska nature photography as section backgrounds with dark overlay (Kenai Fjords glacier, Denali peak, moose in forest)
+- **Micro-animations**: Card hover lifts (+4px translateY), button press scales (0.96), route paths draw with SVG stroke-dasharray animation
+- **Haptic rhythm**: Light → Medium → Heavy haptics at key moments (tap → select → book confirmed)
+
+---
+
+## PART 1: GUEST MODE — NO LOGIN REQUIRED
+
+**Critical UX principle**: Users can explore EVERYTHING freely. Login/signup only appears when they try to:
+- Start a booking / select dates
+- Save a route to favorites
+- View "My Trips" tab
+- Post a review
+
+### Guest Experience Flow
+1. App opens → **Skip intro / Continue as Guest** button always visible
+2. Full browsing: all RV models, all routes, all parks, all deals
+3. Tap "Book Now" → Soft auth prompt slides up from bottom: *"Create a free account to continue your adventure"* — NOT a blocking modal
+4. Guest state persists with AsyncStorage (viewed vehicles, saved routes marked locally)
+5. After auth: guest data merges into account automatically
+
+### Guest Banner (top of screen when guest)
+```
+Thin 28px banner: "🌌 Exploring as guest — Save your adventure by signing in"
+[Sign In] button right-aligned — tappable, links to auth
+Dismissible with X, remembers dismissal for 24h
+```
+
+---
+
+## PART 2: AUTH SCREEN — "Join the Adventure"
+
+### Design
+- **Full-screen aurora animated background** (the real expensive one — shifting color waves)
+- **Alaska photography** underneath aurora: glacier + mountains composite
+- **Floating RV silhouette** driving across bottom of screen (CSS animation, left to right, 8 second loop)
+- **Logo**: "ALASKA RV RENT" in Playfair Display, snow white, with small mountain icon
+
+### Social Auth Buttons (in this order)
+```jsx
+// Button design: frosted glass, full width, icon left + text center
+
+<SocialAuthButton provider="google">
+  <GoogleIcon /> Continue with Google
+</SocialAuthButton>
+
+<SocialAuthButton provider="apple">
+  <AppleIcon /> Continue with Apple   {/* White fill on dark bg */}
+</SocialAuthButton>
+
+<SocialAuthButton provider="facebook">
+  <FacebookIcon /> Continue with Facebook
+</SocialAuthButton>
+
+<Divider>or</Divider>
+
+<EmailInput placeholder="Email address" />
+<PasswordInput placeholder="Password" />
+<Button variant="aurora">Sign In</Button>
+
+<TextLink>New to Alaska RV? Create account →</TextLink>
+<TextLink dimmed>Continue as Guest →</TextLink>  {/* Always at bottom */}
+```
+
+### Social Auth Implementation (Supabase)
+```typescript
+// supabase/auth config
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+// Google OAuth
+const signInWithGoogle = async () => {
+  await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: `${APP_URL}/auth/callback`,
+      queryParams: { access_type: 'offline', prompt: 'select_account' }
+    }
+  })
+}
+
+// Apple OAuth
+const signInWithApple = async () => {
+  await supabase.auth.signInWithOAuth({
+    provider: 'apple',
+    options: { redirectTo: `${APP_URL}/auth/callback` }
+  })
+}
+
+// Facebook OAuth
+const signInWithFacebook = async () => {
+  await supabase.auth.signInWithOAuth({
+    provider: 'facebook',
+    options: {
+      redirectTo: `${APP_URL}/auth/callback`,
+      scopes: 'email'
+    }
+  })
+}
+```
+
+### Auth Callback Handler
+```typescript
+// pages/auth/callback.tsx
+export default function AuthCallback() {
+  const router = useRouter()
+  const supabase = useSupabaseClient()
+
+  useEffect(() => {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session) {
+        // Merge guest data here
+        mergeGuestDataToAccount(session.user.id)
+        router.push('/dashboard') // or wherever they came from
+      }
+    })
+  }, [])
+
+  return <AuroraLoadingScreen message="Connecting your adventure..." />
+}
+```
+
+---
+
+## PART 3: ONBOARDING — "Journey Into Alaska"
+
+### Philosophy
+This is NOT a boring 3-slide feature tour. This is a **guided cinematic experience**. The user is being taken on a journey. Each slide feels like entering a new world. They should finish onboarding genuinely excited to explore Alaska.
+
+### Slide Structure (5 slides, swipeable + animated dot nav)
+
+---
+
+#### SLIDE 1 — "The Last Frontier Awaits" 🌌
+```
+VISUAL:
+- Aurora borealis fills 70% of screen (animated CSS, real movement)
+- Stars particle field behind aurora
+- Silhouette of Alaska mountain range at bottom (SVG)
+- Moon rises slowly from bottom-right (CSS keyframe, 15s animation)
+
+CONTENT (centered, glass card):
+  [Aurora particle burst animation as entrance]
+  
+  SMALL LABEL:  W E L C O M E   T O
+  LARGE TITLE:  "Alaska"
+  [Playfair Display, 72px, gradient text: aurora-green → aurora-teal]
+  
+  SUBTITLE: "The last frontier of raw, untamed wilderness.
+             Now yours to explore — at your own pace,
+             on your own road."
+  [DM Sans 18px, snow/70%]
+
+BOTTOM:
+  [Swipe animation hint: hand icon with swipe gesture, fades after 2s]
+  [Next →] glass button
+  [Skip intro] ghost text link
+```
+
+---
+
+#### SLIDE 2 — "Your Home on the Road" 🚐
+```
+VISUAL:
+- Dark Alaska highway at night, stars above (photo with dark overlay)
+- **3D Card Carousel** (snap-scroll, rotated perspective):
+  - 4 RV cards float in space, center one is highlighted
+  - Cards: Class A Motorhome, Class C, Truck Camper, Van
+  - Each card: vehicle photo + name + "from $149/night" badge
+  - Swipe left/right to browse, satisfying spring animation
+
+INTERACTION:
+  - Swiping the carousel plays a subtle whoosh sound effect
+  - Selected card glows with aurora border (CSS animation)
+  - Capacity icons bounce in when card is active
+
+CONTENT:
+  TITLE: "Choose Your Chariot"
+  SUBTITLE: "Four types of adventure machines. Each one highway-legal,
+             well-maintained, and ready for Alaska's paved roads."
+
+NOTE BADGE: [✓ NO gravel roads · ✓ All paved highways · ✓ GPS included]
+[gold background, small pill badge]
+```
+
+---
+
+#### SLIDE 3 — "The Great Alaskan Road" 🗺️
+```
+VISUAL:
+- **Animated Route Map** (SVG path draw animation on Alaska outline)
+- Major highways draw onto the map one by one:
+  Parks Hwy → Glenn Hwy → Sterling Hwy → Seward Hwy → Richardson Hwy
+  Each highway has different aurora color (green, teal, violet, gold, pink)
+- Animated dots pulse at key destinations:
+  🏔️ Denali  🐋 Seward  🌊 Homer  🦌 Tok  ❄️ Matanuska Glacier
+
+INTERACTION:
+  - Tap a destination dot → small tooltip pops up with photo + distance from Anchorage
+  - Destination cards slide in from bottom after map finishes drawing
+
+CONTENT:
+  TITLE: "5,000 Miles of Paved Alaska"
+  SUBTITLE: "Epic routes. Glacier viewpoints. Wildlife corridors.
+             All on smooth, RV-friendly highways."
+
+BOTTOM STATS (3 columns, animated counter):
+  [5] Major Highways  |  [47] Campgrounds  |  [12] National Parks & Refuges
+```
+
+---
+
+#### SLIDE 4 — "Alaska in Your Season" 🌅
+```
+VISUAL:
+- **Month picker** (horizontal scroll, pill tabs): May · Jun · Jul · Aug · Sep
+- Background photo changes per month:
+  May: Spring breakup, rivers flooding
+  Jun: Midnight sun, wildflowers
+  Jul: Peak summer, salmon runs
+  Aug: State Fair, first auroras
+  Sep: Fall colors, aurora prime
+- Events float up as cards when month is tapped (staggered animation)
+
+CONTENT:
+  TITLE: "Every Month, a New Alaska"
+  
+  [Per month, cards show]:
+  🌟 June: Midnight Sun (no darkness at all!)
+  🐟 July: King Salmon Runs at Kenai River
+  🎡 August: Alaska State Fair (Palmer)
+  🌌 August-Sep: Northern Lights Season Begins
+
+INTERACTION:
+  - Swipe month pills to change
+  - Cards enter with spring bounce animation
+  - Photo crossfades (opacity transition, 0.4s)
+```
+
+---
+
+#### SLIDE 5 — "Your Adventure Starts Here" 🔥
+```
+VISUAL:
+- **Confetti burst** on entry (aurora-colored confetti: green, teal, violet, gold)
+- Animated campfire icon (CSS flame flicker)
+- Stars continue from slide 1, now extra dense
+
+CONTENT:
+  TITLE: "Let's Build Your Trip"
+  SUBTITLE: "Book a motorhome. Get your route.
+             Watch Alaska unfold — one mile at a time."
+
+ACTIONS (3 big glass cards, tappable):
+  
+  [🔍 Browse Our Fleet]
+  "4 vehicles · All road-ready"
+  → goes to Fleet tab (no auth required)
+  
+  [🗓️ Check Availability]
+  "Peak season: May–September"
+  → goes to booking date picker (shows auth prompt if guest)
+  
+  [🌌 Explore Routes]
+  "12 curated Alaska adventures"
+  → goes to Routes tab (no auth required)
+
+BOTTOM:
+  Already have an account? [Sign In]  |  [Continue as Guest]
+  
+  [tiny confetti trail follows finger tap anywhere on this screen]
+```
+
+---
+
+## PART 4: MAIN APP STRUCTURE
+
+### Bottom Tab Navigation (5 tabs)
+```
+🏠 Home     🚐 Fleet     🗺️ Routes     📅 My Trip     👤 Profile
+```
+
+### Home Tab (Dashboard for guests + logged-in users)
+```
+HEADER: Aurora gradient bar + "Alaska RV Rent" + notification bell
+HERO: Current season card (animated aurora background, current month highlight)
+
+SECTIONS:
+1. "Featured Deals" → horizontal scroll of deal cards
+2. "Popular Routes" → map thumbnails, 3 cards
+3. "Alaska This Month" → events carousel
+4. "Quick Book" → date picker CTA (leads to auth if guest)
+5. "Travel Tips" → small info cards (No gravel roads, pet policy, etc.)
+```
+
+### Fleet Tab (Guest-accessible)
+```
+- All 4 vehicles with photos, specs, pricing
+- Comparison mode (toggle to compare 2 vehicles side by side)
+- Availability calendar per vehicle
+- "Book This Vehicle" → triggers guest auth prompt if not logged in
+```
+
+### Routes Tab (Guest-accessible)
+```
+12 curated routes, each with:
+- Hero photo
+- Distance + Drive time (display hours)  
+- Difficulty (Easy / Moderate — all paved)
+- Highlights list (parks, viewpoints, activities)
+- Campgrounds along the way
+- Wildlife you might see
+- Best month to do this route
+- "Save Route" → auth prompt if guest
+
+Featured routes:
+1. Anchorage → Seward (Kenai Fjords Loop) — 250mi · 3h drive
+2. Anchorage → Denali → Fairbanks (Parks Hwy) — 360mi · 5.5h
+3. Kenai Peninsula Loop (Sterling + Seward Hwys) — 300mi · 4.5h
+4. Glenn Highway Glacier Route (Matanuska) — 150mi · 2.5h
+5. Homer Spit Run (Kenai Spur) — 220mi · 3h
+6. Richardson Hwy South (Valdez/Prince William Sound) — 300mi · 4.5h
+```
+
+### My Trip Tab (Requires Auth)
+```
+IF GUEST:
+  Aurora background card:
+  "Your adventure is waiting 🌌"
+  "Sign in to access your bookings, saved routes, and trip planner"
+  [Sign In] [Create Account] [Continue Exploring →]
+
+IF LOGGED IN + HAS ACTIVE BOOKING:
+  Active booking card:
+  - Vehicle photo + name
+  - Pickup date countdown ("12 days until your adventure!")
+  - Route selected (or "Choose a route →")
+  - Checklist (What to pack, road rules, emergency contacts)
+  - Campground map along route
+  - Alaska events during their dates
+  - Weather widget for pickup week
+  - Emergency button (Alyeska Rescue: 907-XXX-XXXX)
+```
+
+### Profile Tab
+```
+IF GUEST: Auth options + benefits of signing up
+IF LOGGED IN:
+  - Account details
+  - Past trips
+  - Loyalty points (earned per rental)
+  - Referral code ("Give a friend $50 off")
+  - Preferences (vehicle type, trip style)
+  - Notifications settings
+  - Help & Support
+  - Sign out
+```
+
+---
+
+## PART 5: DATABASE SCHEMA (Supabase)
+
+```sql
+-- Auth: handled by Supabase Auth (supports Google, Apple, Facebook via OAuth providers)
+
+-- User profiles (extends auth.users)
+CREATE TABLE profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id),
+  full_name TEXT,
+  avatar_url TEXT,
+  phone TEXT,
+  loyalty_points INTEGER DEFAULT 0,
+  referral_code TEXT UNIQUE DEFAULT gen_random_uuid()::text,
+  auth_provider TEXT, -- 'google' | 'apple' | 'facebook' | 'email'
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- RV Vehicles (4 vehicles)
+CREATE TABLE vehicles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,        -- 'Class A Motorhome', 'Class C Motorhome', etc.
+  slug TEXT UNIQUE,          -- 'class-a', 'class-c', 'truck-camper', 'van'
+  type TEXT NOT NULL,
+  price_per_night DECIMAL NOT NULL,  -- base price
+  capacity INTEGER,
+  description TEXT,
+  features JSONB,            -- ['Sleeps 6', 'Full Kitchen', 'GPS', etc.]
+  images JSONB,              -- array of image URLs
+  active BOOLEAN DEFAULT TRUE
+);
+
+-- Saved Routes (user's favorites)
+CREATE TABLE saved_routes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
+  route_slug TEXT NOT NULL,
+  saved_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(user_id, route_slug)
+);
+
+-- Bookings (mirrors main web platform)
+CREATE TABLE bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES profiles(id),
+  vehicle_id UUID REFERENCES vehicles(id),
+  pickup_date DATE NOT NULL,
+  return_date DATE NOT NULL,
+  total_nights INTEGER GENERATED ALWAYS AS (return_date - pickup_date) STORED,
+  base_amount DECIMAL,
+  discount_amount DECIMAL DEFAULT 0,
+  tax_amount DECIMAL,
+  total_amount DECIMAL,
+  deposit_amount DECIMAL,
+  status TEXT DEFAULT 'pending', -- pending | confirmed | active | completed | cancelled
+  selected_route_slug TEXT,
+  stripe_session_id TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Guest sessions (for merging data on sign-up)
+CREATE TABLE guest_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_token TEXT UNIQUE,
+  viewed_vehicles JSONB DEFAULT '[]',
+  saved_routes JSONB DEFAULT '[]',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+## PART 6: TECHNICAL REQUIREMENTS
+
+### Stack
+- **React Native** (Expo SDK 52) — iOS + Android
+- **TypeScript strict** (no `any`)
+- **Expo Router** (file-based routing, tabs + stacks)
+- **Supabase JS v2** (auth + database + realtime)
+- **NativeWind v4** (Tailwind for React Native)
+- **Reanimated 3** (smooth animations, 60fps)
+- **Moti** (easier declarative animations on top of Reanimated)
+- **React Native Gesture Handler** (swipe gestures)
+- **Expo Linear Gradient** (aurora backgrounds)
+- **React Native Maps** (route map screens)
+- **Zustand** (global state: auth, guest session, active booking)
+- **TanStack Query** (server state, caching, offline support)
+- **AsyncStorage** (guest data persistence)
+
+### Environment Variables
+```
+EXPO_PUBLIC_SUPABASE_URL=
+EXPO_PUBLIC_SUPABASE_ANON_KEY=
+EXPO_PUBLIC_GOOGLE_CLIENT_ID=
+EXPO_PUBLIC_FACEBOOK_APP_ID=
+```
+
+### File Structure
+```
+app/
+  _layout.tsx         # Root layout, auth listener, Supabase provider
+  index.tsx           # Entry: routes to onboarding or main app
+  (auth)/
+    welcome.tsx       # Auth screen with social buttons
+    callback.tsx      # OAuth callback handler
+  (tabs)/
+    _layout.tsx       # Bottom tab navigator
+    index.tsx         # Home tab
+    fleet.tsx         # Fleet browsing (guest ok)
+    routes.tsx        # Routes explorer (guest ok)
+    my-trip.tsx       # Active booking (auth required)
+    profile.tsx       # Profile (shows auth prompt if guest)
+  onboarding/
+    _layout.tsx
+    slide-1.tsx       # Aurora welcome
+    slide-2.tsx       # Fleet carousel
+    slide-3.tsx       # Animated route map
+    slide-4.tsx       # Season/events picker
+    slide-5.tsx       # Call to action + confetti
+
+components/
+  aurora/
+    AuroraBackground.tsx    # Animated aurora gradient
+    StarField.tsx           # Particle stars
+  auth/
+    SocialAuthButton.tsx    # Google/Apple/Facebook buttons
+    GuestBanner.tsx         # Top guest reminder bar
+    AuthPromptSheet.tsx     # Bottom sheet for soft auth prompts
+  cards/
+    VehicleCard.tsx
+    RouteCard.tsx
+    DealCard.tsx
+    EventCard.tsx
+  map/
+    RouteMap.tsx            # SVG animated Alaska map
+    CampgroundMap.tsx
+
+hooks/
+  useAuth.ts              # Auth state, login methods, guest handling
+  useGuestSession.ts      # Guest data management
+  useBookings.ts          # Active bookings
+  useRoutes.ts            # Route data
+
+store/
+  authStore.ts            # Zustand: user, isGuest, session
+  bookingStore.ts         # Active booking state
+
+lib/
+  supabase.ts             # Supabase client
+  aurora-theme.ts         # All colors, fonts, spacing tokens
+```
+
+---
+
+## PART 7: AURORA ANIMATION (THE SIGNATURE EFFECT)
+
+This is the most important visual element. Build it properly.
+
+```typescript
+// components/aurora/AuroraBackground.tsx
+// Use Expo Linear Gradient + Animated for the shifting aurora effect
+
+import { useEffect, useRef } from 'react'
+import { Animated, StyleSheet, View } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
+import Moti from 'moti'
+
+// Aurora should:
+// 1. Slowly shift hues (green → teal → violet → green cycle)
+// 2. Have 3-4 overlapping gradient layers at different opacities
+// 3. Subtle "breathing" scale animation (0.98 → 1.02 loop, 4s ease)
+// 4. Star particles on top (30-40 small white dots, twinkling opacity)
+// Total: feels like standing under real aurora borealis in Alaska
+```
+
+---
+
+## QUALITY CHECKLIST
+- [ ] Guest can browse ALL content without any login walls
+- [ ] Auth prompt appears only contextually (booking, save, my trips)
+- [ ] All 3 social auth providers work with Supabase OAuth
+- [ ] Guest data (viewed, saved) merges on sign-in
+- [ ] Onboarding 5 slides all animated, skippable
+- [ ] Slide 3 map has drawing animation
+- [ ] Slide 2 has 3D card carousel
+- [ ] Slide 5 has confetti burst
+- [ ] Aurora animation on all dark screens
+- [ ] Star particle field on onboarding + auth screen
+- [ ] RV silhouette animation on auth screen
+- [ ] Dark theme throughout (NO light mode for now)
+- [ ] TypeScript strict, no errors
+- [ ] Supabase RLS enabled on all tables
+- [ ] AsyncStorage for guest session persistence
+- [ ] Deep link handling for OAuth callbacks (Expo)
+
+---
+
+## WHAT SUCCESS LOOKS LIKE
+Open the app for the first time → aurora fills your screen → stars twinkle → you're on a highway cutting through Alaska wilderness. A mountain silhouette rises from the bottom. Your phone feels cold with possibility. You swipe through the onboarding feeling like you're already there. When the confetti explodes on slide 5, you're smiling. You tap "Explore Routes" and you didn't even need to log in.
+
+**THAT is the experience. Build that.**
