@@ -7,9 +7,11 @@ interface AuthContextValue {
   user: UserProfile | null;
   isLoading: boolean;
   isOnboardingComplete: boolean;
+  isGuest: boolean;
   signUp: (email: string, password: string, fullName: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  continueAsGuest: () => Promise<void>;
   completeOnboarding: (travelStyle: TravelStyle) => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
 }
@@ -18,10 +20,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const USERS_KEY = "alaska_rv_users";
 const SESSION_KEY = "alaska_rv_session";
+const GUEST_KEY = "alaska_rv_guest";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isGuest, setIsGuest] = useState(false);
 
   useEffect(() => {
     loadSession();
@@ -36,7 +40,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const found = users.find((u) => u.id === sessionId);
         if (found) {
           setUser(found);
+          setIsGuest(false);
+          setIsLoading(false);
+          return;
         }
+      }
+      const guestFlag = await AsyncStorage.getItem(GUEST_KEY);
+      if (guestFlag === "true") {
+        setIsGuest(true);
       }
     } catch {
     } finally {
@@ -74,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     users.push(newUser);
     await saveUsers(users);
     await AsyncStorage.setItem(SESSION_KEY, newUser.id);
+    await AsyncStorage.removeItem(GUEST_KEY);
+    setIsGuest(false);
     setUser(newUser);
   }
 
@@ -88,12 +101,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("Incorrect password");
     }
     await AsyncStorage.setItem(SESSION_KEY, found.id);
+    await AsyncStorage.removeItem(GUEST_KEY);
+    setIsGuest(false);
     setUser(found);
   }
 
   async function signOut() {
     await AsyncStorage.removeItem(SESSION_KEY);
+    await AsyncStorage.removeItem(GUEST_KEY);
+    setIsGuest(false);
     setUser(null);
+  }
+
+  async function continueAsGuest() {
+    await AsyncStorage.setItem(GUEST_KEY, "true");
+    setIsGuest(true);
   }
 
   async function completeOnboarding(travelStyle: TravelStyle) {
@@ -122,13 +144,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       isLoading,
       isOnboardingComplete: user?.onboardingCompleted ?? false,
+      isGuest,
       signUp,
       signIn,
       signOut,
+      continueAsGuest,
       completeOnboarding,
       updateProfile,
     }),
-    [user, isLoading],
+    [user, isLoading, isGuest],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

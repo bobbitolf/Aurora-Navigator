@@ -5,19 +5,21 @@ import { useAuth } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 
 export default function IndexScreen() {
-  const { user, isLoading, isOnboardingComplete } = useAuth();
+  const { user, isLoading, isOnboardingComplete, isGuest } = useAuth();
 
   useEffect(() => {
     if (isLoading) return;
 
-    if (!user) {
+    if (isGuest) {
+      router.replace("/(tabs)");
+    } else if (!user) {
       router.replace("/onboarding");
     } else if (!isOnboardingComplete) {
       router.replace("/onboarding");
     } else {
       router.replace("/(tabs)");
     }
-  }, [user, isLoading, isOnboardingComplete]);
+  }, [user, isLoading, isOnboardingComplete, isGuest]);
 
   return (
     <View style={styles.container}>

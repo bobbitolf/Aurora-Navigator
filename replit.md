@@ -166,6 +166,15 @@ Traveler Stats grid: Miles Driven (1,247), Parks Visited (5), Campgrounds (8), R
 - Prompt 8/9: Social + Reviews + Photo Gallery (COMPLETE)
 - Prompt 9/9: Polish + Animations + PWA + Performance (COMPLETE)
 
+## Post-Build Enhancements (COMPLETE)
+- **Guest Mode**: Browse all content without creating an account. `continueAsGuest()` in AuthContext stores flag in AsyncStorage. Guest users see all tabs but get a "Create Account" CTA on Profile.
+- **Social Auth Buttons**: Google, Apple, Facebook buttons on auth screen (visual/demo — shows alert explaining availability on alaskarvrent.com launch). Ready for real OAuth integration.
+- **Back Arrow Fix**: Removed stray back button from auth.tsx. Changed auth screen from `presentation: "modal"` to `presentation: "card"` with `gestureEnabled: false` to prevent swipe-back navigation.
+- **Welcoming Onboarding**: Slide 1 now says "The Last Frontier Awaits You" with multi-language welcome rotation (English, German, French, Spanish, Italian, Russian) and trust badges (All paved roads, GPS included, 24/7 support).
+- **Guest CTA on Onboarding**: Slide 5 now has "Just Browsing? Explore as Guest" button alongside the main CTA and "Already have an account? Sign In" link.
+- **Auth Screen Redesign**: Social login buttons at top, "or use email" divider, email form below, "Explore as Guest" button at bottom.
+- **Profile Guest Mode**: Guest users see compass icon avatar, "Guest Explorer" name, and a prominent "Create Account to Save Progress" gradient CTA button.
+
 ## Prompt 9 Polish Details
 - **AnimatedPressable**: Reusable spring-based press animation component with haptic feedback (components/AnimatedPressable.tsx)
 - **StarField drift**: Stars now gently float with parallax translateY animation

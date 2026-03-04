@@ -21,7 +21,7 @@ const TRAVEL_STYLE_LABELS: Record<string, { label: string; icon: string; color: 
 };
 
 export default function ProfileScreen() {
-  const { user, signOut, updateProfile } = useAuth();
+  const { user, signOut, updateProfile, isGuest } = useAuth();
   const insets = useSafeAreaInsets();
   const [profileView, setProfileView] = useState<ProfileView>("profile");
   const [notifications, setNotifications] = useState(user?.notificationsEnabled ?? true);
@@ -68,26 +68,59 @@ export default function ProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Animated.View entering={FadeInDown.delay(100).duration(600)} style={styles.profileHeader}>
-          <View style={styles.avatarWrap}>
-            <LinearGradient
-              colors={[Colors.auroraGreen, Colors.auroraPurple]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.avatarGradient}
-            >
-              <Text style={styles.avatarText}>{initials}</Text>
-            </LinearGradient>
-            <Pressable style={styles.cameraButton}>
-              <Ionicons name="camera" size={14} color="#fff" />
-            </Pressable>
-          </View>
-          <Text style={styles.profileName}>{user?.fullName || "Explorer"}</Text>
-          <Text style={styles.profileEmail}>{user?.email || ""}</Text>
-          {travelInfo && (
-            <View style={[styles.travelBadge, { backgroundColor: travelInfo.color + "20" }]}>
-              <Ionicons name={travelInfo.icon as any} size={14} color={travelInfo.color} />
-              <Text style={[styles.travelBadgeText, { color: travelInfo.color }]}>{travelInfo.label}</Text>
-            </View>
+          {isGuest ? (
+            <>
+              <View style={styles.avatarWrap}>
+                <LinearGradient
+                  colors={[Colors.glacier, Colors.frost]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatarGradient}
+                >
+                  <Ionicons name="compass" size={32} color={Colors.midnight} />
+                </LinearGradient>
+              </View>
+              <Text style={styles.profileName}>Guest Explorer</Text>
+              <Text style={styles.profileEmail}>Browsing mode</Text>
+              <Pressable
+                onPress={() => router.replace("/auth")}
+                style={({ pressed }) => [styles.guestCtaButton, pressed && { opacity: 0.85 }]}
+              >
+                <LinearGradient
+                  colors={[Colors.auroraGreen, Colors.auroraBlue]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.guestCtaGradient}
+                >
+                  <Ionicons name="person-add-outline" size={18} color="#fff" />
+                  <Text style={styles.guestCtaText}>Create Account to Save Progress</Text>
+                </LinearGradient>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View style={styles.avatarWrap}>
+                <LinearGradient
+                  colors={[Colors.auroraGreen, Colors.auroraPurple]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatarGradient}
+                >
+                  <Text style={styles.avatarText}>{initials}</Text>
+                </LinearGradient>
+                <Pressable style={styles.cameraButton}>
+                  <Ionicons name="camera" size={14} color="#fff" />
+                </Pressable>
+              </View>
+              <Text style={styles.profileName}>{user?.fullName || "Explorer"}</Text>
+              <Text style={styles.profileEmail}>{user?.email || ""}</Text>
+              {travelInfo && (
+                <View style={[styles.travelBadge, { backgroundColor: travelInfo.color + "20" }]}>
+                  <Ionicons name={travelInfo.icon as any} size={14} color={travelInfo.color} />
+                  <Text style={[styles.travelBadgeText, { color: travelInfo.color }]}>{travelInfo.label}</Text>
+                </View>
+              )}
+            </>
           )}
         </Animated.View>
 
@@ -183,12 +216,14 @@ export default function ProfileScreen() {
           </GlassCard>
         </Animated.View>
 
+        {!isGuest && (
         <Animated.View entering={FadeInDown.delay(400).duration(600)}>
           <Pressable onPress={handleSignOut} style={({ pressed }) => [styles.signOutButton, pressed && { opacity: 0.8 }]}>
             <Ionicons name="log-out-outline" size={20} color={Colors.danger} />
             <Text style={styles.signOutText}>Sign Out</Text>
           </Pressable>
         </Animated.View>
+        )}
         </>
         )}
 
@@ -226,5 +261,8 @@ const styles = StyleSheet.create({
   alwaysOnText: { fontFamily: "DMSans_400Regular", fontSize: 12, color: Colors.frost },
   signOutButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 16, backgroundColor: Colors.danger + "10", borderRadius: 16, borderWidth: 1, borderColor: Colors.danger + "30" },
   signOutText: { fontFamily: "Outfit_600SemiBold", fontSize: 15, color: Colors.danger },
+  guestCtaButton: { borderRadius: 14, overflow: "hidden", marginTop: 12, width: "100%" },
+  guestCtaGradient: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, paddingHorizontal: 20 },
+  guestCtaText: { fontFamily: "Outfit_600SemiBold", fontSize: 14, color: "#fff" },
   versionText: { fontFamily: "DMSans_400Regular", fontSize: 12, color: Colors.frost, textAlign: "center", marginTop: 8, marginBottom: 16 },
 });

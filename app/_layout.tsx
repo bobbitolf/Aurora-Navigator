@@ -31,7 +31,7 @@ function RootLayoutNav() {
     <Stack screenOptions={{ headerShown: false, animation: "slide_from_right" }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-      <Stack.Screen name="auth" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+      <Stack.Screen name="auth" options={{ presentation: "card", animation: "slide_from_bottom", gestureEnabled: false }} />
       <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
     </Stack>
   );

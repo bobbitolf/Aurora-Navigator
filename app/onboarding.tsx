@@ -36,6 +36,8 @@ import type { TravelStyle } from "@/lib/types";
 const { width, height } = Dimensions.get("window");
 const SLIDE_COUNT = 5;
 
+const WELCOME_LANGS = ["Welcome", "Willkommen", "Bienvenue", "Bienvenido", "Benvenuto", "Dobro pozhalovat"];
+
 const VEHICLES = [
   { name: "Class A Motorhome", price: 249, capacity: 6, icon: "rv-truck" as const },
   { name: "Class C RV", price: 199, capacity: 4, icon: "truck" as const },
@@ -136,8 +138,39 @@ function ConfettiBurst() {
   );
 }
 
+function WelcomeLanguages() {
+  const [langIdx, setLangIdx] = useState(0);
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const interval = setInterval(() => {
+      opacity.value = withTiming(0, { duration: 300 }, () => {
+        opacity.value = withTiming(1, { duration: 300 });
+      });
+      timeoutId = setTimeout(() => {
+        setLangIdx((prev) => (prev + 1) % WELCOME_LANGS.length);
+      }, 300);
+    }, 2500);
+    return () => {
+      clearInterval(interval);
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Animated.Text style={[{ fontFamily: "DMSans_400Regular", fontSize: 13, color: Colors.frost, textAlign: "center" }, animStyle]}>
+      {WELCOME_LANGS[langIdx]}
+    </Animated.Text>
+  );
+}
+
 export default function OnboardingScreen() {
-  const { completeOnboarding, user } = useAuth();
+  const { completeOnboarding, continueAsGuest, user } = useAuth();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -160,6 +193,12 @@ export default function OnboardingScreen() {
     } else {
       router.replace("/auth");
     }
+  }
+
+  async function handleGuestMode() {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    await continueAsGuest();
+    router.replace("/(tabs)");
   }
 
   function handleSkip() {
@@ -209,12 +248,29 @@ export default function OnboardingScreen() {
                 <MaterialCommunityIcons name="rv-truck" size={32} color="#fff" />
               </LinearGradient>
             </Animated.View>
+            <Animated.View entering={FadeInDown.delay(350).duration(800)}>
+              <WelcomeLanguages />
+            </Animated.View>
             <Animated.Text entering={FadeInDown.delay(400).duration(800)} style={styles.heroTitle}>
-              Alaska RV Rent
+              The Last Frontier{"\n"}Awaits You
             </Animated.Text>
             <Animated.Text entering={FadeInDown.delay(600).duration(800)} style={styles.heroSubtitle}>
-              Your Ultimate Alaska{"\n"}Road Trip Copilot
+              Explore Alaska by motorhome.{"\n"}Glaciers, wildlife, and the Northern Lights{"\n"}— all at your own pace.
             </Animated.Text>
+            <Animated.View entering={FadeInDown.delay(800).duration(600)} style={styles.trustBadges}>
+              <View style={styles.trustItem}>
+                <Ionicons name="shield-checkmark-outline" size={14} color={Colors.auroraGreen} />
+                <Text style={styles.trustText}>All paved roads</Text>
+              </View>
+              <View style={styles.trustItem}>
+                <Ionicons name="globe-outline" size={14} color={Colors.auroraBlue} />
+                <Text style={styles.trustText}>GPS included</Text>
+              </View>
+              <View style={styles.trustItem}>
+                <Ionicons name="call-outline" size={14} color={Colors.auroraPurple} />
+                <Text style={styles.trustText}>24/7 support</Text>
+              </View>
+            </Animated.View>
             <Animated.View entering={FadeInUp.delay(1000).duration(800)} style={styles.swipeHint}>
               <Ionicons name="chevron-forward" size={20} color={Colors.frost} />
               <Text style={styles.swipeText}>Swipe to explore</Text>
@@ -341,6 +397,10 @@ export default function OnboardingScreen() {
                 <Text style={styles.ctaText}>Start My Alaska Adventure</Text>
                 <Ionicons name="arrow-forward" size={20} color="#fff" />
               </LinearGradient>
+            </AnimatedPressable>
+            <AnimatedPressable onPress={handleGuestMode} scaleDown={0.97} haptic="light" style={styles.guestModeButton}>
+              <Ionicons name="compass-outline" size={18} color={Colors.auroraGreen} />
+              <Text style={styles.guestModeText}>Just Browsing? Explore as Guest</Text>
             </AnimatedPressable>
             <Pressable onPress={() => router.replace("/auth")} style={styles.signInLink}>
               <Text style={styles.signInText}>Already have an account? Sign In</Text>
@@ -593,13 +653,47 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: "#fff",
   },
+  guestModeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    backgroundColor: Colors.auroraGreen + "10",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: Colors.auroraGreen + "30",
+  },
+  guestModeText: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 14,
+    color: Colors.auroraGreen,
+  },
   signInLink: {
-    marginTop: 16,
+    marginTop: 12,
     padding: 8,
   },
   signInText: {
     fontFamily: "DMSans_400Regular",
     fontSize: 14,
+    color: Colors.frost,
+  },
+  trustBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 16,
+    marginTop: 24,
+    justifyContent: "center",
+  },
+  trustItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  trustText: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
     color: Colors.frost,
   },
   skipWrap: {

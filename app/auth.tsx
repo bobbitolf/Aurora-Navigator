@@ -9,22 +9,25 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { AuroraBackground } from "@/components/AuroraBackground";
 import { StarField } from "@/components/StarField";
 import { GlassCard } from "@/components/GlassCard";
+import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { useAuth } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 
 type AuthMode = "signin" | "signup";
 
 export default function AuthScreen() {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, continueAsGuest } = useAuth();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<AuthMode>("signup");
   const [email, setEmail] = useState("");
@@ -62,6 +65,21 @@ export default function AuthScreen() {
     }
   }
 
+  async function handleGuestMode() {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    await continueAsGuest();
+    router.replace("/(tabs)");
+  }
+
+  function handleSocialAuth(provider: string) {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert(
+      `${provider} Sign In`,
+      `${provider} authentication will be available when connected to alaskarvrent.com. For now, use email or continue as guest.`,
+      [{ text: "OK" }],
+    );
+  }
+
   return (
     <AuroraBackground>
       <StarField count={25} />
@@ -74,128 +92,184 @@ export default function AuthScreen() {
           contentContainerStyle={[
             styles.scrollContent,
             {
-              paddingTop: insets.top + 40 + (Platform.OS === "web" ? 67 : 0),
-              paddingBottom: insets.bottom + 40 + (Platform.OS === "web" ? 34 : 0),
+              paddingTop: insets.top + 30 + (Platform.OS === "web" ? 67 : 0),
+              paddingBottom: insets.bottom + 30 + (Platform.OS === "web" ? 34 : 0),
             },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={22} color={Colors.snow} />
-          </Pressable>
-
-          <View style={styles.logoSection}>
+          <Animated.View entering={FadeInDown.delay(100).duration(600)} style={styles.logoSection}>
             <LinearGradient
               colors={[Colors.auroraGreen, Colors.auroraPurple]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.logoBadge}
             >
-              <MaterialCommunityIcons name="rv-truck" size={28} color="#fff" />
+              <MaterialCommunityIcons name="rv-truck" size={32} color="#fff" />
             </LinearGradient>
             <Text style={styles.logoTitle}>Alaska RV Rent</Text>
-          </View>
+            <Text style={styles.logoSubtitle}>Your Alaska Road Trip Starts Here</Text>
+          </Animated.View>
 
-          <GlassCard style={styles.formCard}>
-            <View style={styles.tabs}>
-              <Pressable
-                onPress={() => { setMode("signup"); setError(""); }}
-                style={[styles.tab, mode === "signup" && styles.tabActive]}
-              >
-                <Text style={[styles.tabText, mode === "signup" && styles.tabTextActive]}>
-                  Sign Up
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => { setMode("signin"); setError(""); }}
-                style={[styles.tab, mode === "signin" && styles.tabActive]}
-              >
-                <Text style={[styles.tabText, mode === "signin" && styles.tabTextActive]}>
-                  Sign In
-                </Text>
-              </Pressable>
-            </View>
+          <Animated.View entering={FadeInDown.delay(200).duration(600)} style={styles.socialSection}>
+            <AnimatedPressable
+              onPress={() => handleSocialAuth("Google")}
+              style={styles.socialButton}
+              scaleDown={0.97}
+              haptic="none"
+            >
+              <View style={[styles.socialIconWrap, { backgroundColor: "#4285F4" + "20" }]}>
+                <Ionicons name="logo-google" size={20} color="#4285F4" />
+              </View>
+              <Text style={styles.socialButtonText}>Continue with Google</Text>
+            </AnimatedPressable>
 
-            {mode === "signup" && (
+            <AnimatedPressable
+              onPress={() => handleSocialAuth("Apple")}
+              style={styles.socialButton}
+              scaleDown={0.97}
+              haptic="none"
+            >
+              <View style={[styles.socialIconWrap, { backgroundColor: "#fff" + "15" }]}>
+                <Ionicons name="logo-apple" size={20} color="#fff" />
+              </View>
+              <Text style={styles.socialButtonText}>Continue with Apple</Text>
+            </AnimatedPressable>
+
+            <AnimatedPressable
+              onPress={() => handleSocialAuth("Facebook")}
+              style={styles.socialButton}
+              scaleDown={0.97}
+              haptic="none"
+            >
+              <View style={[styles.socialIconWrap, { backgroundColor: "#1877F2" + "20" }]}>
+                <Ionicons name="logo-facebook" size={20} color="#1877F2" />
+              </View>
+              <Text style={styles.socialButtonText}>Continue with Facebook</Text>
+            </AnimatedPressable>
+          </Animated.View>
+
+          <Animated.View entering={FadeInDown.delay(300).duration(500)} style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or use email</Text>
+            <View style={styles.dividerLine} />
+          </Animated.View>
+
+          <Animated.View entering={FadeInDown.delay(350).duration(600)}>
+            <GlassCard style={styles.formCard}>
+              <View style={styles.tabs}>
+                <Pressable
+                  onPress={() => { setMode("signup"); setError(""); }}
+                  style={({ pressed }) => [styles.tab, mode === "signup" && styles.tabActive, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[styles.tabText, mode === "signup" && styles.tabTextActive]}>
+                    Sign Up
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => { setMode("signin"); setError(""); }}
+                  style={({ pressed }) => [styles.tab, mode === "signin" && styles.tabActive, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[styles.tabText, mode === "signin" && styles.tabTextActive]}>
+                    Sign In
+                  </Text>
+                </Pressable>
+              </View>
+
+              {mode === "signup" && (
+                <View style={styles.inputWrap}>
+                  <Ionicons name="person-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Full Name"
+                    placeholderTextColor={Colors.frost + "80"}
+                    value={fullName}
+                    onChangeText={setFullName}
+                    autoCapitalize="words"
+                  />
+                </View>
+              )}
+
               <View style={styles.inputWrap}>
-                <Ionicons name="person-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
+                <Ionicons name="mail-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
-                  placeholder="Full Name"
+                  placeholder="Email"
                   placeholderTextColor={Colors.frost + "80"}
-                  value={fullName}
-                  onChangeText={setFullName}
-                  autoCapitalize="words"
+                  value={email}
+                  onChangeText={setEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
                 />
               </View>
-            )}
 
-            <View style={styles.inputWrap}>
-              <Ionicons name="mail-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Email"
-                placeholderTextColor={Colors.frost + "80"}
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoComplete="email"
-              />
-            </View>
-
-            <View style={styles.inputWrap}>
-              <Ionicons name="lock-closed-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, styles.inputPassword]}
-                placeholder="Password"
-                placeholderTextColor={Colors.frost + "80"}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-              />
-              <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-                <Ionicons
-                  name={showPassword ? "eye-off-outline" : "eye-outline"}
-                  size={18}
-                  color={Colors.frost}
+              <View style={styles.inputWrap}>
+                <Ionicons name="lock-closed-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, styles.inputPassword]}
+                  placeholder="Password"
+                  placeholderTextColor={Colors.frost + "80"}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
                 />
-              </Pressable>
-            </View>
-
-            {!!error && (
-              <View style={styles.errorWrap}>
-                <Ionicons name="alert-circle" size={16} color={Colors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
+                <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
+                  <Ionicons
+                    name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    size={18}
+                    color={Colors.frost}
+                  />
+                </Pressable>
               </View>
-            )}
 
-            <Pressable
-              onPress={handleSubmit}
-              disabled={isLoading}
-              style={({ pressed }) => [
-                styles.submitButton,
-                pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-              ]}
-            >
-              <LinearGradient
-                colors={[Colors.auroraGreen, Colors.auroraBlue]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.submitGradient}
+              {!!error && (
+                <View style={styles.errorWrap}>
+                  <Ionicons name="alert-circle" size={16} color={Colors.danger} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+
+              <Pressable
+                onPress={handleSubmit}
+                disabled={isLoading}
+                style={({ pressed }) => [
+                  styles.submitButton,
+                  pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+                ]}
               >
-                {isLoading ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.submitText}>
-                    {mode === "signup" ? "Create Account" : "Sign In"}
-                  </Text>
-                )}
-              </LinearGradient>
-            </Pressable>
-          </GlassCard>
+                <LinearGradient
+                  colors={[Colors.auroraGreen, Colors.auroraBlue]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.submitGradient}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.submitText}>
+                      {mode === "signup" ? "Create Account" : "Sign In"}
+                    </Text>
+                  )}
+                </LinearGradient>
+              </Pressable>
+            </GlassCard>
+          </Animated.View>
+
+          <Animated.View entering={FadeInUp.delay(500).duration(600)} style={styles.guestSection}>
+            <AnimatedPressable
+              onPress={handleGuestMode}
+              style={styles.guestButton}
+              scaleDown={0.97}
+              haptic="none"
+            >
+              <Ionicons name="compass-outline" size={20} color={Colors.auroraGreen} />
+              <Text style={styles.guestButtonText}>Explore as Guest</Text>
+            </AnimatedPressable>
+            <Text style={styles.guestHint}>Browse routes, campgrounds, and events freely</Text>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </AuroraBackground>
@@ -210,44 +284,88 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 24,
   },
-  backButton: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "center",
-  },
   logoSection: {
     alignItems: "center",
-    marginBottom: 32,
+    marginBottom: 28,
   },
   logoBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 16,
+    width: 68,
+    height: 68,
+    borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
-    marginBottom: 12,
+    marginBottom: 14,
   },
   logoTitle: {
     fontFamily: "Outfit_700Bold",
-    fontSize: 24,
+    fontSize: 26,
     color: Colors.snow,
+  },
+  logoSubtitle: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 14,
+    color: Colors.frost,
+    marginTop: 4,
+  },
+  socialSection: {
+    width: "100%",
+    maxWidth: 400,
+    gap: 10,
+    marginBottom: 20,
+  },
+  socialButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.glass,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    gap: 14,
+  },
+  socialIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  socialButtonText: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 15,
+    color: Colors.snow,
+  },
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    maxWidth: 400,
+    gap: 12,
+    marginBottom: 20,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: Colors.glassBorder,
+  },
+  dividerText: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 13,
+    color: Colors.frost,
   },
   formCard: {
     width: "100%",
     maxWidth: 400,
-    padding: 24,
-    gap: 16,
+    padding: 20,
+    gap: 14,
   },
   tabs: {
     flexDirection: "row",
     backgroundColor: Colors.midnight + "80",
     borderRadius: 12,
     padding: 4,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   tab: {
     flex: 1,
@@ -309,7 +427,7 @@ const styles = StyleSheet.create({
   submitButton: {
     borderRadius: 14,
     overflow: "hidden",
-    marginTop: 4,
+    marginTop: 2,
   },
   submitGradient: {
     paddingVertical: 16,
@@ -320,5 +438,31 @@ const styles = StyleSheet.create({
     fontFamily: "Outfit_700Bold",
     fontSize: 16,
     color: "#fff",
+  },
+  guestSection: {
+    alignItems: "center",
+    marginTop: 24,
+    gap: 8,
+  },
+  guestButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    backgroundColor: Colors.auroraGreen + "10",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: Colors.auroraGreen + "30",
+  },
+  guestButtonText: {
+    fontFamily: "Outfit_600SemiBold",
+    fontSize: 15,
+    color: Colors.auroraGreen,
+  },
+  guestHint: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
+    color: Colors.frost,
   },
 });
