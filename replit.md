@@ -253,13 +253,50 @@ web/
 | 1 | Foundation: schema, auth, rebrand, seed | **DONE** |
 | 2 | Stripe Connect Express + marketplace compliance + legal | **DONE** |
 | 3 | Web vendor/admin portal (Vite+React+Tailwind in `web/`) | **DONE** |
-| 4 | Mobile marketplace UI (state picker, category browse, real bookings) | TODO |
+| 4 | Mobile marketplace UI (state picker, category browse, real bookings) | **DONE** |
 | 5 | Equipment store + per-state print-on-demand merch | TODO |
 | 6 | 50-state launch polish (state landing pages, SEO, regional content) | TODO |
 
-## Legacy (kept as Alaska state content for now)
+## Mobile Marketplace UI (Task #4)
 
-The original Alaska RV Rent screens — Routes (6 highways), Parks/Campgrounds (12 sites), Events (14), Weather/Aurora tracker, Itinerary builder (5 trips), Social view — are still mounted under the existing `(tabs)` routes and act as the Alaska (`AK`) state experience until Task #4 replaces them with the marketplace browse UI. The 4 RV listings have already been migrated to the new `listings` table under the system vendor `PickRV Alaska Fleet`.
+The customer mobile app is now a horizontal multi-state, multi-category marketplace.
+
+### Tabs (`app/(tabs)/`)
+- `index.tsx` — Home (greeting, search bar, category grid, featured states, featured rentals, recommendations)
+- `search.tsx` — Search w/ filters (q, category, state, sort, max-price)
+- `bookings.tsx` — My Trips (Bookings / Favorites / Reviews sub-tabs)
+- `messages.tsx` — Inbox (thread list, polls every 15s)
+- `profile.tsx` — Settings + sign-out (legacy travel-style settings retained)
+
+### Stack screens
+- `app/listing/[id].tsx` — Photo gallery, vendor card, specs, amenities, reviews, sticky "Book now" CTA, favorite toggle
+- `app/booking/new.tsx` — Inline range calendar, pickup, notes, live pricing breakdown (12% service fee, 8% taxes; backend re-validates)
+- `app/booking/[id].tsx` — Confirmation code, charges, review form (rating + body), cancel, Stripe-stub notice for `pending`
+- `app/messages/[userId].tsx` — Chat (5s polling, KeyboardAvoidingView)
+- `app/explore-alaska/index.tsx` — Migrated Alaska content hub (routes, aurora, campgrounds, events, AK fleet)
+
+### Marketplace context & helpers
+- `contexts/CategoryThemeContext.tsx` — Active category accent, applied to tab-bar tint and CTAs
+- `lib/marketplace.ts` — Shared types, `formatCents`, `categoryAccent`, calendar helpers
+- `components/marketplace/{ListingCard,CategoryGrid,StateCard,InlineCalendar}.tsx`
+
+### Marketplace API additions (`server/routes/marketplace.ts`, registered FIRST)
+- `GET /api/listings/search` — q, state, category, minPrice, maxPrice, sort, featured
+- `GET /api/listings/featured`
+- `GET /api/listings/:id/detail` — listing + media + vendor + state + category + reviews; increments `viewCount`
+- `GET /api/states/featured`
+- Favorites: `GET /api/favorites`, `POST /api/favorites/:id`, `DELETE /api/favorites/:id`
+- Reviews: `GET /api/listings/:id/reviews`, `POST /api/bookings/:id/review`, `GET /api/reviews/mine`
+- Messages: `GET /api/messages/threads`, `GET /api/messages/with/:userId`, `POST /api/messages`
+- Vendor public: `GET /api/vendors/:id/public`
+
+### Seeded marketplace data
+`scripts/seed-marketplace.ts` — 6 demo vendors across CA/FL/CO/TX/NY/AZ, 15 cross-category listings with cover images, sample reviews tied to synthetic completed bookings, and one demo customer:
+- email: `demo-customer@pickrv.com`
+- password: `DemoCustomer!2026` (override via `PICKRV_DEMO_CUSTOMER_PASSWORD` env)
+
+### Legacy Alaska content
+Routes, campgrounds, weather/aurora, itinerary, and social components (`components/RouteMap`, `CampgroundCard`, `WeatherAuroraView`, etc.) remain in the repo and back the `Explore Alaska` hub. The deep Alaska-specific screens (full route browser, aurora forecast, campground detail) are wired up in a future Alaska deep-dive task.
 
 ## Common Pitfalls Avoided
 

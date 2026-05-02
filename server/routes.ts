@@ -28,6 +28,7 @@ import { registerComplianceRoutes } from "./routes/compliance";
 import { registerInvoiceRoutes } from "./routes/invoices";
 import { registerVendorPortalRoutes } from "./routes/vendor-portal";
 import { registerAdminPortalRoutes } from "./routes/admin-portal";
+import { registerMarketplaceRoutes } from "./routes/marketplace";
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
@@ -51,6 +52,11 @@ function handleError(res: Response, err: unknown) {
 export async function registerRoutes(app: Express): Promise<Server> {
   // Mount session middleware before any /api route
   app.use(buildSessionMiddleware());
+
+  // Marketplace routes (search/featured/detail/favorites/reviews/messages)
+  // — registered first so /api/listings/featured & /api/listings/search are
+  // matched before the catch-all /api/listings/:id legacy handler below.
+  registerMarketplaceRoutes(app);
 
   /* ----------------------------- Auth ---------------------------------- */
 

@@ -39,7 +39,15 @@ export interface VehicleSpec {
   icon: string;
 }
 
-export type BookingStatus = "confirmed" | "pickup" | "on_road" | "return" | "completed";
+export type BookingStatus =
+  | "pending"
+  | "confirmed"
+  | "pickup"
+  | "on_road"
+  | "return"
+  | "completed"
+  | "cancelled"
+  | "refunded";
 
 export interface Booking {
   id: string;

@@ -22,6 +22,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { BookingProvider } from "@/contexts/BookingContext";
+import { CategoryThemeProvider } from "@/contexts/CategoryThemeContext";
 import { queryClient } from "@/lib/query-client";
 
 SplashScreen.preventAutoHideAsync();
@@ -33,6 +34,11 @@ function RootLayoutNav() {
       <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
       <Stack.Screen name="auth" options={{ presentation: "card", animation: "slide_from_bottom", gestureEnabled: false }} />
       <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
+      <Stack.Screen name="listing/[id]" options={{ presentation: "card", animation: "slide_from_right" }} />
+      <Stack.Screen name="booking/new" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+      <Stack.Screen name="booking/[id]" options={{ presentation: "card" }} />
+      <Stack.Screen name="messages/[userId]" options={{ presentation: "card" }} />
+      <Stack.Screen name="explore-alaska/index" options={{ presentation: "card" }} />
     </Stack>
   );
 }
@@ -68,12 +74,14 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <BookingProvider>
-            <GestureHandlerRootView style={{ flex: 1 }}>
-              <KeyboardProvider>
-                <StatusBar style="light" />
-                <RootLayoutNav />
-              </KeyboardProvider>
-            </GestureHandlerRootView>
+            <CategoryThemeProvider>
+              <GestureHandlerRootView style={{ flex: 1 }}>
+                <KeyboardProvider>
+                  <StatusBar style="light" />
+                  <RootLayoutNav />
+                </KeyboardProvider>
+              </GestureHandlerRootView>
+            </CategoryThemeProvider>
           </BookingProvider>
         </AuthProvider>
       </QueryClientProvider>
