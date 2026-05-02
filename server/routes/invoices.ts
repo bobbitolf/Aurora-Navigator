@@ -5,9 +5,8 @@ import {
   invoices,
   bookings,
   vendors,
-  payments,
+  listings,
   refunds,
-  platformSettings,
 } from "@shared/schema";
 import { requireAuth } from "../auth";
 import { storage } from "../storage";
@@ -16,6 +15,7 @@ import {
   generateCommissionStatementPDF,
   generateRefundCreditNotePDF,
 } from "../services/invoice";
+import { resolveCommissionBps, getPlatformSettings } from "../services/marketplace";
 
 function handleError(res: Response, err: unknown) {
   const e = err as { message?: string; status?: number };
@@ -152,11 +152,20 @@ export function registerInvoiceRoutes(app: Express) {
           .limit(1);
         if (!vendorFull) return res.status(404).json({ message: "Vendor not found" });
 
-        const [settings] = await db.select().from(platformSettings).limit(1);
-        const commissionBps =
-          vendorFull.commissionBpsOverride ??
-          settings?.defaultCommissionBps ??
-          1500;
+        const [listingRow] = await db
+          .select({ categoryId: listings.categoryId })
+          .from(listings)
+          .where(eq(listings.id, booking.listingId))
+          .limit(1);
+
+        const settings = await getPlatformSettings();
+        // Same resolution order as the live payment path so the statement
+        // always matches what was actually charged.
+        const commissionBps = await resolveCommissionBps({
+          vendor: vendorFull,
+          categoryId: listingRow?.categoryId,
+          settings,
+        });
 
         const customer = await storage.getUserById(booking.customerId);
         const statementNumber = `PR-CS-${booking.id.slice(0, 8).toUpperCase()}`;
@@ -198,11 +207,6 @@ export function registerInvoiceRoutes(app: Express) {
           .limit(1);
         if (!refund) return res.status(404).json({ message: "Refund not found" });
 
-        const [payment] = await db
-          .select()
-          .from(payments)
-          .where(eq(payments.id, refund.paymentId))
-          .limit(1);
         const [booking] = refund.bookingId
           ? await db.select().from(bookings).where(eq(bookings.id, refund.bookingId)).limit(1)
           : [undefined];
@@ -237,9 +241,6 @@ export function registerInvoiceRoutes(app: Express) {
           invoiceNumber: invoice?.invoiceNumber ?? null,
           reasonText: refund.reason ?? "Customer refund",
         });
-        // Touch payment to silence unused-variable lint while keeping the
-        // lookup in case future logic needs it.
-        void payment;
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader(
           "Content-Disposition",

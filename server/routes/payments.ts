@@ -1,16 +1,20 @@
 import type { Express, Request, Response } from "express";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db";
 import {
   bookings,
   payments,
   vendors,
   vendorKyc,
-  platformSettings,
-  vendorAgreements,
+  listings,
 } from "@shared/schema";
 import { requireAuth } from "../auth";
 import { getStripeClient, getStripePublishableKey } from "../services/stripe";
+import {
+  getPlatformSettings,
+  resolveCommissionBps,
+  checkVendorLegalCompliance,
+} from "../services/marketplace";
 
 const TERMINAL_PAYMENT_STATUSES = new Set(["succeeded", "refunded", "disputed"]);
 const TERMINAL_BOOKING_STATUSES = new Set([
@@ -26,11 +30,6 @@ function handleError(res: Response, err: unknown) {
   const e = err as { message?: string; status?: number };
   console.error("[payments] error:", err);
   return res.status(e.status ?? 500).json({ message: e.message ?? "Server error" });
-}
-
-async function getDefaultCommissionBps(): Promise<number> {
-  const [row] = await db.select().from(platformSettings).limit(1);
-  return row?.defaultCommissionBps ?? 1500; // 15% default
 }
 
 export function registerPaymentRoutes(app: Express) {
@@ -115,34 +114,36 @@ export function registerPaymentRoutes(app: Express) {
           });
         }
 
-        // Compliance gate: vendor must have signed the current Vendor Agreement
-        // version. We check both the cached pointer on `vendors` and the
-        // append-only `vendor_agreements` audit table for defence-in-depth.
-        const [settings] = await db.select().from(platformSettings).limit(1);
-        const requiredAgreementVersion = settings?.currentVendorAgreementVersion ?? "2026-05-01";
-        if (vendor.currentAgreementVersion !== requiredAgreementVersion) {
-          const [signed] = await db
-            .select()
-            .from(vendorAgreements)
-            .where(
-              and(
-                eq(vendorAgreements.vendorId, vendor.id),
-                eq(vendorAgreements.documentSlug, "vendor-agreement"),
-                eq(vendorAgreements.documentVersion, requiredAgreementVersion),
-              ),
-            )
-            .limit(1);
-          if (!signed) {
-            return res.status(412).json({
-              message: `Vendor must sign Vendor Agreement v${requiredAgreementVersion} before payments can be processed.`,
-              requiredAgreementVersion,
-            });
-          }
+        // Compliance gate: vendor must have signed every currently-required
+        // legal document at the published version (vendor-agreement, TOS,
+        // privacy, refund, insurance, acceptable-use). Defence-in-depth via
+        // both `platform_settings.requiredVendorLegalDocs` and the
+        // append-only `vendor_agreements` audit table.
+        const settings = await getPlatformSettings();
+        const compliance = await checkVendorLegalCompliance(vendor.id, settings);
+        if (!compliance.ok) {
+          return res.status(412).json({
+            message: compliance.message,
+            missing: compliance.missing,
+          });
         }
 
-        // Recompute commission so a stale booking row can't underpay PickRV.
-        const commissionBps =
-          vendor.commissionBpsOverride ?? (await getDefaultCommissionBps());
+        // Per-category commission resolution. Look up the listing's category
+        // so we can fall back vendor-override -> category-override ->
+        // platform-default when computing the platform fee.
+        const [listingRow] = await db
+          .select({ categoryId: listings.categoryId })
+          .from(listings)
+          .where(eq(listings.id, booking.listingId))
+          .limit(1);
+
+        // Recompute commission server-side so a stale booking row can't
+        // underpay PickRV. Result is in basis points; integer cents math.
+        const commissionBps = await resolveCommissionBps({
+          vendor,
+          categoryId: listingRow?.categoryId,
+          settings,
+        });
         const platformFee =
           Math.round((booking.subtotal * commissionBps) / 10000) + booking.serviceFee;
 

@@ -65,7 +65,7 @@ export async function getStripeClient(): Promise<Stripe | null> {
     // Cast through `any` because the Stripe SDK's API-version literal type
     // changes between minor releases — we don't want a type-only mismatch
     // to block builds when bumping the SDK.
-    apiVersion: "2024-12-18.acacia" as unknown as Stripe.StripeConfig["apiVersion"],
+    apiVersion: "2024-12-18.acacia" as any,
     typescript: true,
     appInfo: { name: "PickRV Marketplace", version: "1.0.0", url: "https://pickrv.com" },
   });

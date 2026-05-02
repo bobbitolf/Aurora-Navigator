@@ -4,11 +4,9 @@ import { db } from "../db";
 import {
   vendors,
   vendorKyc,
-  vendorAgreements,
-  platformSettings,
 } from "@shared/schema";
-import { and } from "drizzle-orm";
 import { requireRole } from "../auth";
+import { checkVendorLegalCompliance } from "../services/marketplace";
 import {
   getStripeClient,
   getPublicBaseUrl,
@@ -92,29 +90,16 @@ export function registerStripeConnectRoutes(app: Express) {
         if (!vendor) return res.status(404).json({ message: "Vendor profile not found" });
 
         // Compliance gate: refuse to start (or refresh) Connect onboarding
-        // until the vendor has signed the current Vendor Agreement version.
-        const [settings] = await db.select().from(platformSettings).limit(1);
-        const requiredAgreementVersion =
-          settings?.currentVendorAgreementVersion ?? "2026-05-01";
-        if (vendor.currentAgreementVersion !== requiredAgreementVersion) {
-          const [signed] = await db
-            .select()
-            .from(vendorAgreements)
-            .where(
-              and(
-                eq(vendorAgreements.vendorId, vendor.id),
-                eq(vendorAgreements.documentSlug, "vendor-agreement"),
-                eq(vendorAgreements.documentVersion, requiredAgreementVersion),
-              ),
-            )
-            .limit(1);
-          if (!signed) {
-            return res.status(412).json({
-              message: `Sign Vendor Agreement v${requiredAgreementVersion} before starting Stripe onboarding.`,
-              requiredAgreementVersion,
-              signEndpoint: "/api/vendors/me/agreements",
-            });
-          }
+        // until the vendor has signed every currently-required legal
+        // document (vendor-agreement, TOS, privacy, refund, insurance,
+        // acceptable-use). Resolved against `platform_settings.requiredVendorLegalDocs`.
+        const compliance = await checkVendorLegalCompliance(vendor.id);
+        if (!compliance.ok) {
+          return res.status(412).json({
+            message: compliance.message,
+            missing: compliance.missing,
+            signEndpoint: "/api/vendors/me/agreements",
+          });
         }
 
         const [existingKyc] = await db

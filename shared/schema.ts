@@ -163,6 +163,12 @@ export const vehicleCategories = pgTable(
     accentColor: text("accent_color").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
+    // Optional per-category commission override (basis points). Resolution order
+    // when computing platform fee on a booking:
+    //   vendors.commissionBpsOverride
+    //     -> vehicle_categories.commissionBpsOverride
+    //       -> platform_settings.defaultCommissionBps
+    commissionBpsOverride: integer("commission_bps_override"),
   },
   (t) => ({
     slugIdx: uniqueIndex("vehicle_categories_slug_idx").on(t.slug),
@@ -644,6 +650,13 @@ export const platformSettings = pgTable("platform_settings", {
   currentTosVersion: varchar("current_tos_version", { length: 32 }).notNull().default("2026-05-01"),
   currentPrivacyVersion: varchar("current_privacy_version", { length: 32 }).notNull().default("2026-05-01"),
   currentVendorAgreementVersion: varchar("current_vendor_agreement_version", { length: 32 }).notNull().default("2026-05-01"),
+  // List of legal-doc slugs every vendor must have signed at the current
+  // platform-settings version before they can finish onboarding or receive a
+  // payment. Resolved against `vendor_agreements`. Defaults seed in seed.ts.
+  requiredVendorLegalDocs: jsonb("required_vendor_legal_docs")
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'["vendor-agreement","terms-of-service","privacy-policy","refund-policy","insurance-disclaimer","acceptable-use"]'::jsonb`),
   supportEmail: text("support_email").notNull().default("support@pickrv.com"),
   legalEmail: text("legal_email").notNull().default("legal@pickrv.com"),
   brandUrl: text("brand_url").notNull().default("https://pickrv.com"),
