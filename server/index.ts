@@ -1,6 +1,7 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { registerSeoRoutes } from "./seo";
 import { startSupplierSyncWorker } from "./services/supplier-sync";
 import { backfillSystemVendorTiers } from "./services/system-vendor-tiers";
 import * as fs from "fs";
@@ -238,6 +239,12 @@ function setupErrorHandler(app: express.Application) {
   setupCors(app);
   setupBodyParsing(app);
   setupRequestLogging(app);
+
+  // SEO surface (sitemap.xml, robots.txt, structured-data helpers).
+  // Registered before the landing/static handlers so /sitemap*.xml and
+  // /robots.txt are never shadowed by the catch-all template middleware
+  // or the express.static fallback.
+  registerSeoRoutes(app);
 
   configureExpoAndLanding(app);
 

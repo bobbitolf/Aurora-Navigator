@@ -1,15 +1,84 @@
 <!doctype html>
 <html>
   <head>
-    <title>APP_NAME_PLACEHOLDER</title>
+    <title>PickRV — Rent an RV anywhere in the United States</title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0B1120" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="Your ultimate Alaska RV road trip companion. Routes, campgrounds, aurora tracker, events, and trip planning." />
+    <meta
+      name="description"
+      content="PickRV is the 50-state RV rental marketplace. Browse class A, class C, travel trailers, campervans and toy haulers from trusted hosts and PickRV's own fleet — protected by Stripe checkout, real reviews and 24/7 trip support."
+    />
+    <meta name="application-name" content="PickRV" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <link rel="canonical" href="https://pickrv.com/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PickRV" />
+    <meta property="og:title" content="PickRV — Rent an RV anywhere in the United States" />
+    <meta
+      property="og:description"
+      content="The 50-state RV rental marketplace. Class A, class C, travel trailers, campervans and toy haulers from trusted hosts and PickRV's own fleet."
+    />
+    <meta property="og:url" content="https://pickrv.com/" />
+    <meta property="og:image" content="https://pickrv.com/assets/images/og-cover.jpg" />
+    <meta property="og:locale" content="en_US" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@pickrv" />
+    <meta name="twitter:title" content="PickRV — Rent an RV anywhere in the United States" />
+    <meta
+      name="twitter:description"
+      content="The 50-state RV rental marketplace. Real inventory, real reviews, Stripe-secured checkout."
+    />
+    <meta name="twitter:image" content="https://pickrv.com/assets/images/og-cover.jpg" />
+
     <link rel="apple-touch-icon" href="/assets/images/icon.png" />
     <link rel="manifest" href="/manifest.json" />
+
+    <!-- Structured data: Organization + WebSite (with sitelinks search box) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "PickRV",
+        "legalName": "PickRV.com",
+        "url": "https://pickrv.com",
+        "logo": "https://pickrv.com/assets/images/icon.png",
+        "sameAs": [
+          "https://www.instagram.com/pickrv",
+          "https://twitter.com/pickrv",
+          "https://www.facebook.com/pickrv"
+        ],
+        "contactPoint": [{
+          "@type": "ContactPoint",
+          "email": "hello@pickrv.com",
+          "contactType": "customer support",
+          "areaServed": "US",
+          "availableLanguage": ["en"]
+        }]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "PickRV",
+        "url": "https://pickrv.com",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": {
+            "@type": "EntryPoint",
+            "urlTemplate": "https://pickrv.com/search?q={search_term_string}"
+          },
+          "query-input": "required name=search_term_string"
+        }
+      }
+    </script>
     <style>
       * {
         box-sizing: border-box;
