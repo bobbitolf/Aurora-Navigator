@@ -16,7 +16,7 @@
  */
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { desc, eq, and, sql as dsql } from "drizzle-orm";
+import { desc, eq, and, inArray, sql as dsql } from "drizzle-orm";
 import { db } from "../db";
 import {
   fleetContracts,
@@ -472,7 +472,7 @@ export function registerAdminFleetRoutes(app: Express) {
               ...(body.currentCity ? { currentCity: body.currentCity } : {}),
               updatedAt: new Date(),
             })
-            .where(dsql`${fleetAssets.id} = ANY(${body.assetIds})`)
+            .where(inArray(fleetAssets.id, body.assetIds))
             .returning({ id: fleetAssets.id, listingId: fleetAssets.listingId });
 
           // Cascade to the published listings so the marketplace doesn't
@@ -488,7 +488,7 @@ export function registerAdminFleetRoutes(app: Express) {
                 ...(body.currentCity ? { pickupCity: body.currentCity } : {}),
                 updatedAt: new Date(),
               })
-              .where(dsql`${listings.id} = ANY(${listingIds})`);
+              .where(inArray(listings.id, listingIds));
           }
           return assetUpdate.length;
         });
@@ -539,7 +539,7 @@ export function registerAdminFleetRoutes(app: Express) {
                 pricePerDayCents: body.pricePerDayCents,
                 updatedAt: new Date(),
               })
-              .where(dsql`${fleetAssets.id} = ANY(${body.assetIds})`)
+              .where(inArray(fleetAssets.id, body.assetIds))
               .returning({
                 id: fleetAssets.id,
                 listingId: fleetAssets.listingId,
@@ -555,12 +555,16 @@ export function registerAdminFleetRoutes(app: Express) {
             const rows = await tx
               .update(fleetAssets)
               .set({
-                pricePerDayCents: dsql`ROUND(${fleetAssets.pricePerDayCents} * ${body.multiplier})::int`,
+                // Explicit ::numeric cast on the bound multiplier so postgres
+                // doesn't try to coerce 1.10 into int (the surrounding column
+                // is integer, which makes pg infer the param as int4 and
+                // reject the literal "1.10").
+                pricePerDayCents: dsql`ROUND(${fleetAssets.pricePerDayCents} * ${body.multiplier}::numeric)::int`,
                 updatedAt: new Date(),
               })
               .where(
                 and(
-                  dsql`${fleetAssets.id} = ANY(${body.assetIds})`,
+                  inArray(fleetAssets.id, body.assetIds),
                   dsql`${fleetAssets.pricePerDayCents} IS NOT NULL`,
                 ),
               )

@@ -741,3 +741,68 @@ export async function enqueueBookingCancelJob(args: {
     })
     .onConflictDoNothing({ target: supplierSyncJobs.idempotencyKey });
 }
+
+/**
+ * Lifecycle entry-point used by the booking confirmation / cancellation
+ * paths (Stripe webhook + PATCH /bookings/:id/status). Looks up the
+ * booking's listing, decides whether the listing belongs to an
+ * api_partner supplier that supports booking push, and enqueues the
+ * appropriate job. This is the ONLY supplier-aware call the lifecycle
+ * code needs to make — the worker handles credential resolution,
+ * adapter dispatch, retries, and confirmation-id persistence.
+ *
+ * Safe for self_service / pickrv_owned listings: returns silently
+ * because there is nothing to push upstream.
+ */
+export async function enqueueSupplierBookingJobForBooking(
+  bookingId: string,
+  kind: "booking_create" | "booking_cancel",
+): Promise<{ enqueued: boolean; reason?: string }> {
+  const [row] = await db
+    .select({
+      tier: listings.tier,
+      externalSource: listings.externalSource,
+    })
+    .from(bookings)
+    .leftJoin(listings, eq(listings.id, bookings.listingId))
+    .where(eq(bookings.id, bookingId))
+    .limit(1);
+
+  if (!row) return { enqueued: false, reason: "booking not found" };
+  if (row.tier !== "api_partner") {
+    return { enqueued: false, reason: `tier=${row.tier} — no upstream push` };
+  }
+  if (!row.externalSource) {
+    return { enqueued: false, reason: "listing missing externalSource" };
+  }
+
+  const [supplier] = await db
+    .select({
+      id: supplierIntegrations.id,
+      supportsBookingPush: supplierIntegrations.supportsBookingPush,
+      status: supplierIntegrations.status,
+    })
+    .from(supplierIntegrations)
+    .where(eq(supplierIntegrations.externalSource, row.externalSource))
+    .limit(1);
+
+  if (!supplier) {
+    return { enqueued: false, reason: `no supplier for ${row.externalSource}` };
+  }
+  if (!supplier.supportsBookingPush) {
+    return { enqueued: false, reason: "supplier does not support booking push" };
+  }
+  if (supplier.status !== "active") {
+    return {
+      enqueued: false,
+      reason: `supplier ${row.externalSource} is ${supplier.status}`,
+    };
+  }
+
+  if (kind === "booking_create") {
+    await enqueueBookingCreateJob({ bookingId, supplierId: supplier.id });
+  } else {
+    await enqueueBookingCancelJob({ bookingId, supplierId: supplier.id });
+  }
+  return { enqueued: true };
+}

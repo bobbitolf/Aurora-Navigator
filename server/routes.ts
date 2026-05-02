@@ -30,6 +30,7 @@ import { registerVendorPortalRoutes } from "./routes/vendor-portal";
 import { registerAdminPortalRoutes } from "./routes/admin-portal";
 import { registerAdminSuppliersRoutes } from "./routes/admin-suppliers";
 import { registerAdminFleetRoutes } from "./routes/admin-fleet";
+import { enqueueSupplierBookingJobForBooking } from "./services/supplier-sync";
 import { registerMarketplaceRoutes, serializePublicListing } from "./routes/marketplace";
 
 const updateProfileSchema = z.object({
@@ -456,6 +457,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .where(eq(bookings.id, id))
         .returning();
+
+      // Push cancellation upstream IF this is an api_partner listing.
+      // Self-service / pickrv_owned bookings are no-ops. We swallow
+      // enqueue failures so the API still returns success — the worker
+      // retries via the job queue.
+      if (status === "cancelled" && row.status !== "cancelled") {
+        try {
+          const result = await enqueueSupplierBookingJobForBooking(
+            id,
+            "booking_cancel",
+          );
+          if (result.enqueued) {
+            console.log(
+              `[bookings] ${id} cancelled → supplier booking_cancel enqueued`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[bookings] failed to enqueue booking_cancel for ${id}:`,
+            err,
+          );
+        }
+      }
+
       res.json({ booking: updated });
     } catch (err) {
       handleError(res, err);

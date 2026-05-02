@@ -18,6 +18,7 @@ import { sendEmail } from "../services/email";
 import { storage } from "../storage";
 import { generateInvoicePDF } from "../services/invoice";
 import { savePdf } from "../services/file-storage";
+import { enqueueSupplierBookingJobForBooking } from "../services/supplier-sync";
 
 /**
  * Process a single Stripe event. Idempotent — caller must ensure the event
@@ -102,6 +103,27 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
           .update(bookings)
           .set({ status: "confirmed", updatedAt: new Date() })
           .where(and(eq(bookings.id, bookingId), eq(bookings.status, "pending")));
+
+        // Push the booking to the upstream supplier IF this is an
+        // api_partner listing. Self-service / pickrv_owned bookings
+        // are no-ops. Failures here must NOT roll back the payment —
+        // the worker retries on its own schedule.
+        try {
+          const result = await enqueueSupplierBookingJobForBooking(
+            bookingId,
+            "booking_create",
+          );
+          if (result.enqueued) {
+            console.log(
+              `[stripe-webhook] booking ${bookingId} → supplier booking_create enqueued`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[stripe-webhook] failed to enqueue booking_create for ${bookingId}:`,
+            err,
+          );
+        }
 
         // Issue the invoice
         await issueInvoiceForBooking(bookingId);

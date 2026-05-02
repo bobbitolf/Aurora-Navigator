@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Truck, Plus, Upload } from "lucide-react";
+import {
+  Truck,
+  Plus,
+  Upload,
+  FileSpreadsheet,
+  MapPin,
+  DollarSign,
+  Wrench,
+  CheckSquare,
+  Square,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import {
   Badge,
@@ -17,6 +27,12 @@ import type {
   FleetContractStatus,
   FleetStats,
 } from "@/lib/types";
+
+interface VehicleCategory {
+  id: string;
+  slug: string;
+  name: string;
+}
 
 const CONTRACT_STATUS_TONE: Record<FleetContractStatus, "success" | "info" | "warning" | "muted"> = {
   active: "success",
@@ -53,6 +69,7 @@ interface AssetForm {
   year: number | "";
   make: string;
   model: string;
+  categoryId: string;
   pricePerDayCents: number | "";
   currentStateCode: string;
   currentCity: string;
@@ -65,10 +82,25 @@ const EMPTY_ASSET: AssetForm = {
   year: "",
   make: "",
   model: "",
+  categoryId: "",
   pricePerDayCents: "",
   currentStateCode: "",
   currentCity: "",
 };
+
+type BulkPanel =
+  | { kind: "none" }
+  | { kind: "state"; stateCode: string; currentCity: string }
+  | {
+      kind: "pricing";
+      mode: "absolute" | "multiplier";
+      pricePerDayCents: number | "";
+      multiplier: number | "";
+    }
+  | { kind: "import"; raw: string; mappedContractId: string }
+  | { kind: "outOfService"; assetId: string; reason: string; pauseListing: boolean };
+
+const BULK_NONE: BulkPanel = { kind: "none" };
 
 export function AdminFleetPage() {
   const qc = useQueryClient();
@@ -77,6 +109,9 @@ export function AdminFleetPage() {
   const [creatingAsset, setCreatingAsset] = useState(false);
   const [contractForm, setContractForm] = useState<ContractForm>(EMPTY_CONTRACT);
   const [assetForm, setAssetForm] = useState<AssetForm>(EMPTY_ASSET);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<BulkPanel>(BULK_NONE);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const statsQ = useQuery({
     queryKey: ["/api/admin/fleet/stats"],
@@ -92,6 +127,11 @@ export function AdminFleetPage() {
   const assetsQ = useQuery({
     queryKey: ["/api/admin/fleet/assets"],
     queryFn: () => api.get<{ assets: FleetAsset[] }>("/api/admin/fleet/assets"),
+  });
+
+  const categoriesQ = useQuery({
+    queryKey: ["/api/categories"],
+    queryFn: () => api.get<{ categories: VehicleCategory[] }>("/api/categories"),
   });
 
   const createContract = useMutation({
@@ -113,6 +153,7 @@ export function AdminFleetPage() {
         year: input.year === "" ? null : input.year,
         make: input.make || null,
         model: input.model || null,
+        categoryId: input.categoryId || null,
         currentStateCode: input.currentStateCode || null,
         currentCity: input.currentCity || null,
         pricePerDayCents:
@@ -136,13 +177,125 @@ export function AdminFleetPage() {
   });
   const publishError = (publishAsset.error as Error | null)?.message ?? null;
 
+  const refreshAssets = () => {
+    qc.invalidateQueries({ queryKey: ["/api/admin/fleet/assets"] });
+    qc.invalidateQueries({ queryKey: ["/api/admin/fleet/stats"] });
+  };
+
+  const bulkState = useMutation({
+    mutationFn: (input: {
+      assetIds: string[];
+      stateCode: string;
+      currentCity?: string | null;
+    }) => api.post("/api/admin/fleet/assets/bulk-state", input),
+    onSuccess: (data: any) => {
+      refreshAssets();
+      setSelected(new Set());
+      setBulk(BULK_NONE);
+      setActionMsg(`Reassigned ${data?.updated ?? selected.size} asset(s).`);
+    },
+  });
+
+  const bulkPricing = useMutation({
+    mutationFn: (input: {
+      assetIds: string[];
+      pricePerDayCents?: number;
+      multiplier?: number;
+    }) => api.post("/api/admin/fleet/assets/bulk-pricing", input),
+    onSuccess: (data: any) => {
+      refreshAssets();
+      setSelected(new Set());
+      setBulk(BULK_NONE);
+      setActionMsg(`Updated pricing on ${data?.updated ?? selected.size} asset(s).`);
+    },
+  });
+
+  const outOfService = useMutation({
+    mutationFn: (input: {
+      assetId: string;
+      reason: string;
+      pauseListing: boolean;
+    }) =>
+      api.post(`/api/admin/fleet/assets/${input.assetId}/out-of-service`, {
+        reason: input.reason,
+        pauseListing: input.pauseListing,
+      }),
+    onSuccess: () => {
+      refreshAssets();
+      setBulk(BULK_NONE);
+      setActionMsg("Asset marked out of service.");
+    },
+  });
+
+  const bulkImport = useMutation({
+    mutationFn: async (input: { contractId: string; csv: string }) => {
+      const rows = parseCsv(input.csv);
+      const failures: { row: number; reason: string }[] = [];
+      let created = 0;
+      // Sequential to keep error ordering predictable; volume is low (admin
+      // operation, dozens to a few hundred rows max).
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        try {
+          await api.post("/api/admin/fleet/assets", {
+            contractId: input.contractId,
+            assetCode: row.assetCode,
+            vin: row.vin || null,
+            year: row.year ? Number(row.year) : null,
+            make: row.make || null,
+            model: row.model || null,
+            categoryId: row.categoryId || null,
+            currentStateCode: row.currentStateCode || null,
+            currentCity: row.currentCity || null,
+            pricePerDayCents: row.pricePerDayCents
+              ? Number(row.pricePerDayCents)
+              : null,
+          });
+          created++;
+        } catch (err) {
+          failures.push({
+            row: i + 2, // +2 = 1-based + header row
+            reason: (err as Error).message ?? "unknown error",
+          });
+        }
+      }
+      return { created, failures };
+    },
+    onSuccess: (data) => {
+      refreshAssets();
+      setBulk(BULK_NONE);
+      setActionMsg(
+        data.failures.length === 0
+          ? `Imported ${data.created} asset(s).`
+          : `Imported ${data.created} asset(s); ${data.failures.length} failed (rows: ${data.failures
+              .map((f) => f.row)
+              .join(", ")}).`,
+      );
+    },
+  });
+
   const contracts = contractsQ.data?.contracts ?? [];
   const assets = assetsQ.data?.assets ?? [];
+  const categories = categoriesQ.data?.categories ?? [];
   const stats = statsQ.data;
 
   const contractById = useMemo(() => {
     return new Map(contracts.map((c) => [c.id, c]));
   }, [contracts]);
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    if (selected.size === assets.length) setSelected(new Set());
+    else setSelected(new Set(assets.map((a) => a.id)));
+  };
 
   return (
     <div className="space-y-6">
@@ -159,14 +312,28 @@ export function AdminFleetPage() {
               {creatingContract ? "Cancel" : "New contract"}
             </button>
           ) : (
-            <button
-              className="btn-primary"
-              onClick={() => setCreatingAsset((v) => !v)}
-              disabled={contracts.length === 0}
-            >
-              <Truck size={16} />
-              {creatingAsset ? "Cancel" : "New asset"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="btn-secondary"
+                onClick={() =>
+                  setBulk({ kind: "import", raw: "", mappedContractId: "" })
+                }
+                disabled={contracts.length === 0}
+                data-testid="open-bulk-import"
+              >
+                <FileSpreadsheet size={16} />
+                CSV import
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => setCreatingAsset((v) => !v)}
+                disabled={contracts.length === 0}
+                data-testid="open-new-asset"
+              >
+                <Truck size={16} />
+                {creatingAsset ? "Cancel" : "New asset"}
+              </button>
+            </div>
           )
         }
       />
@@ -177,6 +344,21 @@ export function AdminFleetPage() {
           <StatCard label="Active contracts" value={stats.contracts.active} accent="blue" />
           <StatCard label="Total assets" value={stats.assets.total} accent="purple" />
           <StatCard label="Available now" value={stats.assets.available} accent="amber" />
+        </div>
+      )}
+
+      {actionMsg && (
+        <div
+          className="rounded-lg border border-aurora-green/40 bg-aurora-green/10 px-4 py-3 text-sm text-aurora-green"
+          data-testid="bulk-action-msg"
+        >
+          {actionMsg}
+          <button
+            className="ml-3 text-xs underline"
+            onClick={() => setActionMsg(null)}
+          >
+            dismiss
+          </button>
         </div>
       )}
 
@@ -313,9 +495,10 @@ export function AdminFleetPage() {
                 },
                 {
                   header: "Active",
-                  cell: (c) => c.contractStart
-                    ? new Date(c.contractStart).toLocaleDateString()
-                    : "—",
+                  cell: (c) =>
+                    c.contractStart
+                      ? new Date(c.contractStart).toLocaleDateString()
+                      : "—",
                 },
               ]}
             />
@@ -334,6 +517,238 @@ export function AdminFleetPage() {
               {publishError}
             </div>
           )}
+
+          {/* Selection + bulk action toolbar */}
+          {assets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-4 py-2 text-sm">
+              <span className="text-frost" data-testid="selection-count">
+                {selected.size} selected
+              </span>
+              <span className="text-frost/40">|</span>
+              <button
+                className="btn-secondary !py-1 text-xs disabled:opacity-40"
+                disabled={selected.size === 0}
+                onClick={() =>
+                  setBulk({ kind: "state", stateCode: "", currentCity: "" })
+                }
+                data-testid="open-bulk-state"
+              >
+                <MapPin size={12} />
+                Reassign state
+              </button>
+              <button
+                className="btn-secondary !py-1 text-xs disabled:opacity-40"
+                disabled={selected.size === 0}
+                onClick={() =>
+                  setBulk({
+                    kind: "pricing",
+                    mode: "absolute",
+                    pricePerDayCents: "",
+                    multiplier: "",
+                  })
+                }
+                data-testid="open-bulk-pricing"
+              >
+                <DollarSign size={12} />
+                Bulk pricing
+              </button>
+              <span className="text-frost/40">|</span>
+              <button
+                className="btn-secondary !py-1 text-xs"
+                onClick={toggleAll}
+              >
+                {selected.size === assets.length && assets.length > 0
+                  ? "Deselect all"
+                  : "Select all"}
+              </button>
+            </div>
+          )}
+
+          {bulk.kind === "import" && (
+            <BulkImportPanel
+              contracts={contracts}
+              raw={bulk.raw}
+              mappedContractId={bulk.mappedContractId}
+              onChange={(p) => setBulk({ ...bulk, ...p })}
+              onCancel={() => setBulk(BULK_NONE)}
+              onSubmit={() =>
+                bulkImport.mutate({
+                  contractId: bulk.mappedContractId,
+                  csv: bulk.raw,
+                })
+              }
+              busy={bulkImport.isPending}
+              error={(bulkImport.error as Error | null)?.message ?? null}
+            />
+          )}
+
+          {bulk.kind === "state" && (
+            <ActionPanel
+              title="Reassign selected assets to a state"
+              onCancel={() => setBulk(BULK_NONE)}
+              onSubmit={() =>
+                bulkState.mutate({
+                  assetIds: Array.from(selected),
+                  stateCode: bulk.stateCode,
+                  currentCity: bulk.currentCity || null,
+                })
+              }
+              busy={bulkState.isPending}
+              error={(bulkState.error as Error | null)?.message ?? null}
+            >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Field label="New state (2-letter)">
+                  <input
+                    className="input"
+                    required
+                    maxLength={2}
+                    placeholder="CA"
+                    value={bulk.stateCode}
+                    data-testid="bulk-state-code"
+                    onChange={(e) =>
+                      setBulk({
+                        ...bulk,
+                        stateCode: e.target.value.toUpperCase(),
+                      })
+                    }
+                  />
+                </Field>
+                <Field label="New city (optional)">
+                  <input
+                    className="input"
+                    value={bulk.currentCity}
+                    onChange={(e) =>
+                      setBulk({ ...bulk, currentCity: e.target.value })
+                    }
+                  />
+                </Field>
+              </div>
+            </ActionPanel>
+          )}
+
+          {bulk.kind === "pricing" && (
+            <ActionPanel
+              title="Bulk pricing"
+              onCancel={() => setBulk(BULK_NONE)}
+              onSubmit={() => {
+                if (bulk.mode === "absolute") {
+                  bulkPricing.mutate({
+                    assetIds: Array.from(selected),
+                    pricePerDayCents:
+                      bulk.pricePerDayCents === ""
+                        ? 0
+                        : Number(bulk.pricePerDayCents),
+                  });
+                } else {
+                  bulkPricing.mutate({
+                    assetIds: Array.from(selected),
+                    multiplier:
+                      bulk.multiplier === "" ? 1 : Number(bulk.multiplier),
+                  });
+                }
+              }}
+              busy={bulkPricing.isPending}
+              error={(bulkPricing.error as Error | null)?.message ?? null}
+            >
+              <div className="flex gap-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    checked={bulk.mode === "absolute"}
+                    onChange={() => setBulk({ ...bulk, mode: "absolute" })}
+                  />
+                  Set absolute price
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    checked={bulk.mode === "multiplier"}
+                    onChange={() => setBulk({ ...bulk, mode: "multiplier" })}
+                  />
+                  Apply multiplier (e.g. 1.10 for +10%)
+                </label>
+              </div>
+              {bulk.mode === "absolute" ? (
+                <Field label="Price per day (cents)">
+                  <input
+                    className="input"
+                    type="number"
+                    min={0}
+                    required
+                    placeholder="24900"
+                    value={bulk.pricePerDayCents}
+                    data-testid="bulk-price-cents"
+                    onChange={(e) =>
+                      setBulk({
+                        ...bulk,
+                        pricePerDayCents:
+                          e.target.value === "" ? "" : Number(e.target.value),
+                      })
+                    }
+                  />
+                </Field>
+              ) : (
+                <Field label="Multiplier (0.5 – 5)">
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.01"
+                    min={0.5}
+                    max={5}
+                    required
+                    placeholder="1.10"
+                    value={bulk.multiplier}
+                    data-testid="bulk-multiplier"
+                    onChange={(e) =>
+                      setBulk({
+                        ...bulk,
+                        multiplier:
+                          e.target.value === "" ? "" : Number(e.target.value),
+                      })
+                    }
+                  />
+                </Field>
+              )}
+            </ActionPanel>
+          )}
+
+          {bulk.kind === "outOfService" && (
+            <ActionPanel
+              title="Mark asset out of service"
+              onCancel={() => setBulk(BULK_NONE)}
+              onSubmit={() =>
+                outOfService.mutate({
+                  assetId: bulk.assetId,
+                  reason: bulk.reason,
+                  pauseListing: bulk.pauseListing,
+                })
+              }
+              busy={outOfService.isPending}
+              error={(outOfService.error as Error | null)?.message ?? null}
+            >
+              <Field label="Reason">
+                <input
+                  className="input"
+                  required
+                  placeholder="Engine repair — back 2026-05-20"
+                  value={bulk.reason}
+                  data-testid="oos-reason"
+                  onChange={(e) => setBulk({ ...bulk, reason: e.target.value })}
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-sm text-frost">
+                <input
+                  type="checkbox"
+                  checked={bulk.pauseListing}
+                  onChange={(e) =>
+                    setBulk({ ...bulk, pauseListing: e.target.checked })
+                  }
+                />
+                Also pause the linked marketplace listing
+              </label>
+            </ActionPanel>
+          )}
+
           {creatingAsset && (
             <form
               className="glass-card-strong space-y-4 p-6"
@@ -370,6 +785,23 @@ export function AdminFleetPage() {
                       setAssetForm((f) => ({ ...f, assetCode: e.target.value }))
                     }
                   />
+                </Field>
+                <Field label="Category (required to publish)">
+                  <select
+                    className="input"
+                    value={assetForm.categoryId}
+                    data-testid="asset-category"
+                    onChange={(e) =>
+                      setAssetForm((f) => ({ ...f, categoryId: e.target.value }))
+                    }
+                  >
+                    <option value="">— select category —</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="VIN">
                   <input
@@ -492,6 +924,22 @@ export function AdminFleetPage() {
               rowKey={(a) => a.id}
               columns={[
                 {
+                  header: "",
+                  cell: (a) => (
+                    <button
+                      onClick={() => toggleSelect(a.id)}
+                      className="text-frost hover:text-snow"
+                      data-testid={`select-${a.assetCode}`}
+                    >
+                      {selected.has(a.id) ? (
+                        <CheckSquare size={16} />
+                      ) : (
+                        <Square size={16} />
+                      )}
+                    </button>
+                  ),
+                },
+                {
                   header: "Asset",
                   cell: (a) => (
                     <div>
@@ -506,7 +954,8 @@ export function AdminFleetPage() {
                   header: "Contract",
                   cell: (a) => (
                     <span className="text-xs text-frost">
-                      {contractById.get(a.contractId)?.contractCode ?? a.contractId.slice(0, 8)}
+                      {contractById.get(a.contractId)?.contractCode ??
+                        a.contractId.slice(0, 8)}
                     </span>
                   ),
                 },
@@ -528,31 +977,53 @@ export function AdminFleetPage() {
                 },
                 {
                   header: "Status",
-                  cell: (a) => <Badge tone={ASSET_STATUS_TONE[a.status]}>{a.status}</Badge>,
+                  cell: (a) => (
+                    <Badge tone={ASSET_STATUS_TONE[a.status]}>{a.status}</Badge>
+                  ),
                 },
                 {
                   header: "Listing",
                   className: "text-right",
-                  cell: (a) =>
-                    a.listingId ? (
-                      <Badge tone="success">Published</Badge>
-                    ) : (
-                      <button
-                        className="btn-secondary !py-1 text-xs"
-                        data-testid={`publish-asset-${a.assetCode}`}
-                        disabled={
-                          publishAsset.isPending &&
+                  cell: (a) => (
+                    <div className="flex justify-end gap-1">
+                      {a.status !== "out_of_service" && (
+                        <button
+                          className="btn-secondary !py-1 text-xs"
+                          data-testid={`oos-${a.assetCode}`}
+                          onClick={() =>
+                            setBulk({
+                              kind: "outOfService",
+                              assetId: a.id,
+                              reason: "",
+                              pauseListing: true,
+                            })
+                          }
+                          title="Mark out of service"
+                        >
+                          <Wrench size={12} />
+                        </button>
+                      )}
+                      {a.listingId ? (
+                        <Badge tone="success">Published</Badge>
+                      ) : (
+                        <button
+                          className="btn-secondary !py-1 text-xs"
+                          data-testid={`publish-asset-${a.assetCode}`}
+                          disabled={
+                            publishAsset.isPending &&
+                            publishAsset.variables === a.id
+                          }
+                          onClick={() => publishAsset.mutate(a.id)}
+                        >
+                          <Upload size={12} />
+                          {publishAsset.isPending &&
                           publishAsset.variables === a.id
-                        }
-                        onClick={() => publishAsset.mutate(a.id)}
-                      >
-                        <Upload size={12} />
-                        {publishAsset.isPending &&
-                        publishAsset.variables === a.id
-                          ? "Publishing…"
-                          : "Publish"}
-                      </button>
-                    ),
+                            ? "Publishing…"
+                            : "Publish"}
+                        </button>
+                      )}
+                    </div>
+                  ),
                 },
               ]}
             />
@@ -560,6 +1031,124 @@ export function AdminFleetPage() {
         </>
       )}
     </div>
+  );
+}
+
+function ActionPanel({
+  title,
+  children,
+  onCancel,
+  onSubmit,
+  busy,
+  error,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onCancel: () => void;
+  onSubmit: () => void;
+  busy: boolean;
+  error: string | null;
+}) {
+  return (
+    <form
+      className="glass-card-strong space-y-4 p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      data-testid="bulk-action-panel"
+    >
+      <h3 className="font-semibold text-snow">{title}</h3>
+      {children}
+      {error && <div className="text-sm text-red-300">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {busy ? "Working…" : "Apply"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function BulkImportPanel({
+  contracts,
+  raw,
+  mappedContractId,
+  onChange,
+  onCancel,
+  onSubmit,
+  busy,
+  error,
+}: {
+  contracts: FleetContract[];
+  raw: string;
+  mappedContractId: string;
+  onChange: (p: Partial<{ raw: string; mappedContractId: string }>) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+  busy: boolean;
+  error: string | null;
+}) {
+  return (
+    <form
+      className="glass-card-strong space-y-4 p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+      data-testid="bulk-import-panel"
+    >
+      <div>
+        <h3 className="font-semibold text-snow">Bulk import assets (CSV)</h3>
+        <p className="mt-1 text-xs text-frost">
+          Required header row:{" "}
+          <code className="text-aurora-green">
+            assetCode,vin,year,make,model,categoryId,currentStateCode,currentCity,pricePerDayCents
+          </code>
+          . All assets are attached to the contract you select below.
+        </p>
+      </div>
+      <Field label="Contract">
+        <select
+          className="input"
+          required
+          value={mappedContractId}
+          data-testid="import-contract"
+          onChange={(e) => onChange({ mappedContractId: e.target.value })}
+        >
+          <option value="">— select contract —</option>
+          {contracts.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.contractCode}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="CSV body (paste rows)">
+        <textarea
+          className="input min-h-[120px] font-mono text-xs"
+          required
+          placeholder={
+            "assetCode,vin,year,make,model,categoryId,currentStateCode,currentCity,pricePerDayCents\nPICKRV-WC-0001,1A2B3C,2025,Winnebago,Travato,,CA,Los Angeles,24900"
+          }
+          value={raw}
+          data-testid="import-csv"
+          onChange={(e) => onChange({ raw: e.target.value })}
+        />
+      </Field>
+      {error && <div className="text-sm text-red-300">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {busy ? "Importing…" : "Import"}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -596,4 +1185,29 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </label>
   );
+}
+
+/**
+ * Minimal CSV parser for the admin bulk-import textarea. Handles header
+ * row + simple comma-quoted values (no embedded commas/newlines inside
+ * quoted fields). Sufficient for an admin-paste workflow; production
+ * imports go through the supplier sync worker.
+ */
+function parseCsv(text: string): Record<string, string>[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (lines.length < 2) return [];
+  const header = lines[0].split(",").map((h) => h.trim());
+  const rows: Record<string, string>[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cells = lines[i].split(",").map((c) => c.trim());
+    const row: Record<string, string> = {};
+    header.forEach((h, idx) => {
+      row[h] = cells[idx] ?? "";
+    });
+    rows.push(row);
+  }
+  return rows;
 }
