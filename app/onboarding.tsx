@@ -252,10 +252,10 @@ export default function OnboardingScreen() {
               <WelcomeLanguages />
             </Animated.View>
             <Animated.Text entering={FadeInDown.delay(400).duration(800)} style={styles.heroTitle}>
-              The Last Frontier{"\n"}Awaits You
+              Rent Anything,{"\n"}Anywhere in the US
             </Animated.Text>
             <Animated.Text entering={FadeInDown.delay(600).duration(800)} style={styles.heroSubtitle}>
-              Explore Alaska by motorhome.{"\n"}Glaciers, wildlife, and the Northern Lights{"\n"}— all at your own pace.
+              RVs, boats, jet skis, snowmobiles,{"\n"}cars, jeeps & equipment{"\n"}— from local vendors in all 50 states.
             </Animated.Text>
             <Animated.View entering={FadeInDown.delay(800).duration(600)} style={styles.trustBadges}>
               <View style={styles.trustItem}>
@@ -394,7 +394,7 @@ export default function OnboardingScreen() {
                 end={{ x: 1, y: 0 }}
                 style={styles.ctaGradient}
               >
-                <Text style={styles.ctaText}>Start My Alaska Adventure</Text>
+                <Text style={styles.ctaText}>Start Exploring PickRV</Text>
                 <Ionicons name="arrow-forward" size={20} color="#fff" />
               </LinearGradient>
             </AnimatedPressable>

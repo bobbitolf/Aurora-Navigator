@@ -75,7 +75,7 @@ export default function AuthScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     Alert.alert(
       `${provider} Sign In`,
-      `${provider} authentication will be available when connected to alaskarvrent.com. For now, use email or continue as guest.`,
+      `${provider} authentication will be available soon on PickRV.com. For now, use email or continue as guest.`,
       [{ text: "OK" }],
     );
   }
@@ -108,8 +108,8 @@ export default function AuthScreen() {
             >
               <MaterialCommunityIcons name="rv-truck" size={32} color="#fff" />
             </LinearGradient>
-            <Text style={styles.logoTitle}>Alaska RV Rent</Text>
-            <Text style={styles.logoSubtitle}>Your Alaska Road Trip Starts Here</Text>
+            <Text style={styles.logoTitle}>PickRV</Text>
+            <Text style={styles.logoSubtitle}>Rent anything, anywhere in the US</Text>
           </Animated.View>
 
           <Animated.View entering={FadeInDown.delay(200).duration(600)} style={styles.socialSection}>
@@ -268,7 +268,7 @@ export default function AuthScreen() {
               <Ionicons name="compass-outline" size={20} color={Colors.auroraGreen} />
               <Text style={styles.guestButtonText}>Explore as Guest</Text>
             </AnimatedPressable>
-            <Text style={styles.guestHint}>Browse routes, campgrounds, and events freely</Text>
+            <Text style={styles.guestHint}>Browse vehicles and listings across all 50 states</Text>
           </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>

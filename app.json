@@ -1,13 +1,14 @@
 {
   "expo": {
-    "name": "Alaska RV Rent",
-    "slug": "alaska-rv-rent",
+    "name": "PickRV",
+    "slug": "pickrv",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "alaskarvrent",
+    "scheme": "pickrv",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "description": "PickRV.com — the 50-state US marketplace for RVs, motorhomes, cars, boats, jet skis, snowmobiles, jeeps, equipment and trailers. Rent from trusted local vendors anywhere in the United States.",
     "splash": {
       "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
@@ -15,10 +16,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.alaskarvrent"
+      "bundleIdentifier": "com.pickrv.app"
     },
     "android": {
-      "package": "com.alaskarvrent",
+      "package": "com.pickrv.app",
       "adaptiveIcon": {
         "backgroundColor": "#0B1120",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

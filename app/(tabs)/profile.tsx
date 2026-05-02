@@ -201,7 +201,7 @@ export default function ProfileScreen() {
             <Pressable style={styles.settingRow}>
               <View style={styles.settingLeft}>
                 <Ionicons name="information-circle-outline" size={20} color={Colors.frost} />
-                <Text style={styles.settingLabel}>About Alaska RV Rent</Text>
+                <Text style={styles.settingLabel}>About PickRV</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
             </Pressable>
@@ -227,7 +227,7 @@ export default function ProfileScreen() {
         </>
         )}
 
-        <Text style={styles.versionText}>v1.0.0 — Alaska RV Rent 2026</Text>
+        <Text style={styles.versionText}>v1.0.0 — PickRV.com 2026</Text>
       </ScrollView>
     </View>
   );

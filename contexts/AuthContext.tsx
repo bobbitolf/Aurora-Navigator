@@ -1,29 +1,45 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { UserProfile, TravelStyle } from "@/lib/types";
-import * as Crypto from "expo-crypto";
+import { apiRequest, getQueryFn, queryClient } from "@/lib/query-client";
+import type { TravelStyle } from "@/lib/types";
+
+export type UserRole = "customer" | "vendor" | "admin" | "superadmin";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: UserRole;
+  fullName: string | null;
+  avatarUrl: string | null;
+  phone: string | null;
+  onboardingCompleted: boolean;
+  travelStyle: TravelStyle | null;
+  notificationsEnabled: boolean;
+  useMetric: boolean;
+  emailVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 interface AuthContextValue {
-  user: UserProfile | null;
+  user: AuthUser | null;
   isLoading: boolean;
   isOnboardingComplete: boolean;
   isGuest: boolean;
-  signUp: (email: string, password: string, fullName: string) => Promise<void>;
+  signUp: (email: string, password: string, fullName: string, role?: "customer" | "vendor") => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   continueAsGuest: () => Promise<void>;
   completeOnboarding: (travelStyle: TravelStyle) => Promise<void>;
-  updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  updateProfile: (updates: Partial<AuthUser>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const USERS_KEY = "alaska_rv_users";
-const SESSION_KEY = "alaska_rv_session";
-const GUEST_KEY = "alaska_rv_guest";
+const GUEST_KEY = "pickrv_guest";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
 
@@ -33,84 +49,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function loadSession() {
     try {
-      const sessionId = await AsyncStorage.getItem(SESSION_KEY);
-      if (sessionId) {
-        const usersRaw = await AsyncStorage.getItem(USERS_KEY);
-        const users: UserProfile[] = usersRaw ? JSON.parse(usersRaw) : [];
-        const found = users.find((u) => u.id === sessionId);
-        if (found) {
-          setUser(found);
-          setIsGuest(false);
-          setIsLoading(false);
-          return;
-        }
-      }
-      const guestFlag = await AsyncStorage.getItem(GUEST_KEY);
-      if (guestFlag === "true") {
-        setIsGuest(true);
+      const fetchMe = getQueryFn<{ user: AuthUser } | null>({ on401: "returnNull" });
+      const result = await fetchMe({
+        queryKey: ["/api/auth/me"],
+        signal: new AbortController().signal,
+        meta: undefined,
+      } as any);
+      if (result?.user) {
+        setUser(result.user);
+        setIsGuest(false);
+      } else {
+        const guestFlag = await AsyncStorage.getItem(GUEST_KEY);
+        if (guestFlag === "true") setIsGuest(true);
       }
     } catch {
+      const guestFlag = await AsyncStorage.getItem(GUEST_KEY);
+      if (guestFlag === "true") setIsGuest(true);
     } finally {
       setIsLoading(false);
     }
   }
 
-  async function getUsers(): Promise<UserProfile[]> {
-    const raw = await AsyncStorage.getItem(USERS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  }
-
-  async function saveUsers(users: UserProfile[]) {
-    await AsyncStorage.setItem(USERS_KEY, JSON.stringify(users));
-  }
-
-  async function signUp(email: string, password: string, fullName: string) {
-    const users = await getUsers();
-    if (users.find((u) => u.email === email)) {
-      throw new Error("An account with this email already exists");
-    }
-    const newUser: UserProfile = {
-      id: Crypto.randomUUID(),
+  async function signUp(
+    email: string,
+    password: string,
+    fullName: string,
+    role: "customer" | "vendor" = "customer",
+  ) {
+    const res = await apiRequest("POST", "/api/auth/register", {
       email,
+      password,
       fullName,
-      avatarUrl: "",
-      onboardingCompleted: false,
-      preferredVehicleType: null,
-      travelStyle: null,
-      notificationsEnabled: true,
-      useMetric: false,
-    };
-    const hashedPassword = email + ":" + password;
-    await AsyncStorage.setItem(`pwd_${newUser.id}`, hashedPassword);
-    users.push(newUser);
-    await saveUsers(users);
-    await AsyncStorage.setItem(SESSION_KEY, newUser.id);
+      role,
+    });
+    const json = (await res.json()) as { user: AuthUser };
     await AsyncStorage.removeItem(GUEST_KEY);
     setIsGuest(false);
-    setUser(newUser);
+    setUser(json.user);
+    queryClient.setQueryData(["/api/auth/me"], { user: json.user });
   }
 
   async function signIn(email: string, password: string) {
-    const users = await getUsers();
-    const found = users.find((u) => u.email === email);
-    if (!found) {
-      throw new Error("No account found with this email");
-    }
-    const storedPwd = await AsyncStorage.getItem(`pwd_${found.id}`);
-    if (storedPwd !== email + ":" + password) {
-      throw new Error("Incorrect password");
-    }
-    await AsyncStorage.setItem(SESSION_KEY, found.id);
+    const res = await apiRequest("POST", "/api/auth/login", { email, password });
+    const json = (await res.json()) as { user: AuthUser };
     await AsyncStorage.removeItem(GUEST_KEY);
     setIsGuest(false);
-    setUser(found);
+    setUser(json.user);
+    queryClient.setQueryData(["/api/auth/me"], { user: json.user });
   }
 
   async function signOut() {
-    await AsyncStorage.removeItem(SESSION_KEY);
+    try {
+      await apiRequest("POST", "/api/auth/logout", {});
+    } catch {
+      // ignore network errors during logout
+    }
     await AsyncStorage.removeItem(GUEST_KEY);
     setIsGuest(false);
     setUser(null);
+    queryClient.clear();
   }
 
   async function continueAsGuest() {
@@ -120,23 +117,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function completeOnboarding(travelStyle: TravelStyle) {
     if (!user) return;
-    const updated = { ...user, onboardingCompleted: true, travelStyle };
-    const users = await getUsers();
-    const idx = users.findIndex((u) => u.id === user.id);
-    if (idx >= 0) users[idx] = updated;
-    await saveUsers(users);
-    await AsyncStorage.setItem(SESSION_KEY, user.id);
-    setUser(updated);
+    const res = await apiRequest("PATCH", "/api/auth/me", {
+      onboardingCompleted: true,
+      travelStyle,
+    });
+    const json = (await res.json()) as { user: AuthUser };
+    setUser(json.user);
+    queryClient.setQueryData(["/api/auth/me"], { user: json.user });
   }
 
-  async function updateProfile(updates: Partial<UserProfile>) {
+  async function updateProfile(updates: Partial<AuthUser>) {
     if (!user) return;
-    const updated = { ...user, ...updates };
-    const users = await getUsers();
-    const idx = users.findIndex((u) => u.id === user.id);
-    if (idx >= 0) users[idx] = updated;
-    await saveUsers(users);
-    setUser(updated);
+    // Optimistic
+    setUser((prev) => (prev ? { ...prev, ...updates } : prev));
+    try {
+      const res = await apiRequest("PATCH", "/api/auth/me", updates);
+      const json = (await res.json()) as { user: AuthUser };
+      setUser(json.user);
+      queryClient.setQueryData(["/api/auth/me"], { user: json.user });
+    } catch (err) {
+      // Re-sync on failure
+      await loadSession();
+      throw err;
+    }
   }
 
   const value = useMemo(
