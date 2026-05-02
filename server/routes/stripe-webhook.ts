@@ -12,7 +12,10 @@ import {
   vendorKyc,
   vendors,
   invoices,
+  orders,
+  orderItems,
 } from "@shared/schema";
+import { submitPrintfulOrder } from "../services/printful";
 import { getStripeClient, getStripeWebhookSecret } from "../services/stripe";
 import { sendEmail } from "../services/email";
 import { storage } from "../storage";
@@ -84,6 +87,28 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
       // ---------- Payment success ----------
       case "payment_intent.succeeded": {
         const pi = event.data.object as Stripe.PaymentIntent;
+
+        // Shop orders carry order_id metadata (set in /api/shop/orders/:id/payment-intent).
+        const orderId = pi.metadata?.order_id;
+        if (orderId) {
+          const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+          if (order && order.status === "pending") {
+            const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+            const printfulRes = await submitPrintfulOrder(order, items);
+            await db
+              .update(orders)
+              .set({
+                status: "paid",
+                paidAt: new Date(),
+                fulfillmentStatus: printfulRes.status === "skipped" ? "ready_to_ship" : "submitted",
+                fulfillmentRefs: { printfulOrderId: printfulRes.id },
+                updatedAt: new Date(),
+              })
+              .where(eq(orders.id, orderId));
+          }
+          break;
+        }
+
         const bookingId = pi.metadata?.booking_id;
         if (!bookingId) break;
 

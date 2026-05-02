@@ -22,6 +22,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { BookingProvider } from "@/contexts/BookingContext";
+import { CartProvider } from "@/contexts/CartContext";
 import { CategoryThemeProvider } from "@/contexts/CategoryThemeContext";
 import { queryClient } from "@/lib/query-client";
 
@@ -39,6 +40,7 @@ function RootLayoutNav() {
       <Stack.Screen name="booking/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="messages/[userId]" options={{ presentation: "card" }} />
       <Stack.Screen name="explore-alaska/index" options={{ presentation: "card" }} />
+      <Stack.Screen name="shop" options={{ presentation: "card", animation: "slide_from_right" }} />
     </Stack>
   );
 }
@@ -74,14 +76,16 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <BookingProvider>
-            <CategoryThemeProvider>
-              <GestureHandlerRootView style={{ flex: 1 }}>
-                <KeyboardProvider>
-                  <StatusBar style="light" />
-                  <RootLayoutNav />
-                </KeyboardProvider>
-              </GestureHandlerRootView>
-            </CategoryThemeProvider>
+            <CartProvider>
+              <CategoryThemeProvider>
+                <GestureHandlerRootView style={{ flex: 1 }}>
+                  <KeyboardProvider>
+                    <StatusBar style="light" />
+                    <RootLayoutNav />
+                  </KeyboardProvider>
+                </GestureHandlerRootView>
+              </CategoryThemeProvider>
+            </CartProvider>
           </BookingProvider>
         </AuthProvider>
       </QueryClientProvider>

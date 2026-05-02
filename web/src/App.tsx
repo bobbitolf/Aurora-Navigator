@@ -20,6 +20,7 @@ import { AdminCompliancePage } from "./pages/admin/AdminCompliancePage";
 import { AdminAuditLogPage } from "./pages/admin/AdminAuditLogPage";
 import { AdminSuppliersPage } from "./pages/admin/AdminSuppliersPage";
 import { AdminFleetPage } from "./pages/admin/AdminFleetPage";
+import { AdminShopPage } from "./pages/admin/AdminShopPage";
 import { LandingRedirect } from "./components/LandingRedirect";
 
 export default function App() {
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="bookings" element={<AdminBookingsPage />} />
           <Route path="suppliers" element={<AdminSuppliersPage />} />
           <Route path="fleet" element={<AdminFleetPage />} />
+          <Route path="shop" element={<AdminShopPage />} />
           <Route path="compliance" element={<AdminCompliancePage />} />
           <Route path="audit-log" element={<AdminAuditLogPage />} />
         </Route>

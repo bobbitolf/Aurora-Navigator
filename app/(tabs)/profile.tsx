@@ -195,6 +195,35 @@ export default function ProfileScreen() {
           </GlassCard>
         </Animated.View>
 
+        <Animated.View entering={FadeInDown.delay(250).duration(600)}>
+          <Text style={styles.sectionTitle}>Shop</Text>
+          <GlassCard style={styles.settingsCard}>
+            <Pressable
+              onPress={() => router.push("/shop")}
+              style={styles.settingRow}
+              testID="profile-shop-link"
+            >
+              <View style={styles.settingLeft}>
+                <Ionicons name="bag-outline" size={20} color={Colors.gold} />
+                <Text style={styles.settingLabel}>PickRV Shop</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
+            </Pressable>
+            <View style={styles.settingDivider} />
+            <Pressable
+              onPress={() => router.push("/shop/orders")}
+              style={styles.settingRow}
+              testID="profile-orders-link"
+            >
+              <View style={styles.settingLeft}>
+                <Ionicons name="receipt-outline" size={20} color={Colors.auroraGreen} />
+                <Text style={styles.settingLabel}>My Orders</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.frost} />
+            </Pressable>
+          </GlassCard>
+        </Animated.View>
+
         <Animated.View entering={FadeInDown.delay(300).duration(600)}>
           <Text style={styles.sectionTitle}>About</Text>
           <GlassCard style={styles.settingsCard}>

@@ -1301,6 +1301,300 @@ export const insertFleetAssetSchema = createInsertSchema(fleetAssets).omit({
 });
 
 /* ============================================================================
+ * SHOP — Equipment Store + Per-State Print-on-Demand Merch
+ * ==========================================================================
+ * Money fields are integer cents.
+ *  - products       : equipment for rent and/or buy (PickRV-owned + vendor)
+ *  - merchDesigns   : artwork records (per-state or global)
+ *  - merchProducts  : design × product type × color (sellable POD SKUs)
+ *  - orders         : customer orders (mixed cart of products + merch)
+ *  - orderItems     : line items in an order
+ * ========================================================================== */
+
+export const productStoreCategoryEnum = pgEnum("product_store_category", [
+  "camping",
+  "marine",
+  "snow",
+  "hiking",
+  "fishing",
+  "auto",
+  "general",
+]);
+
+export const productSaleTypeEnum = pgEnum("product_sale_type", [
+  "rent",
+  "buy",
+  "both",
+]);
+
+export const merchProductTypeEnum = pgEnum("merch_product_type", [
+  "tshirt",
+  "hoodie",
+  "mug",
+  "sticker",
+  "hat",
+  "tote",
+  "poster",
+]);
+
+export const orderStatusEnum = pgEnum("order_status", [
+  "pending",
+  "paid",
+  "processing",
+  "shipped",
+  "delivered",
+  "cancelled",
+  "refunded",
+]);
+
+export const orderItemTypeEnum = pgEnum("order_item_type", [
+  "equipment",
+  "merch",
+]);
+
+export const products = pgTable(
+  "products",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    vendorId: text("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    storeCategory: productStoreCategoryEnum("store_category").notNull().default("general"),
+    saleType: productSaleTypeEnum("sale_type").notNull().default("buy"),
+    title: text("title").notNull(),
+    slug: text("slug").notNull().unique(),
+    description: text("description"),
+    brand: text("brand"),
+    sku: text("sku"),
+    pricePerDay: integer("price_per_day_cents"),
+    price: integer("price_cents"),
+    deposit: integer("deposit_cents").default(0),
+    shippingCost: integer("shipping_cost_cents").default(0),
+    stock: integer("stock").notNull().default(0),
+    weightOz: integer("weight_oz"),
+    dimensions: jsonb("dimensions").$type<{ length?: number; width?: number; height?: number; unit?: string }>(),
+    coverUrl: text("cover_url"),
+    images: jsonb("images").$type<string[]>().default(sql`'[]'::jsonb`),
+    specs: jsonb("specs").$type<Array<{ label: string; value: string; icon?: string }>>().default(sql`'[]'::jsonb`),
+    rating: numeric("rating", { precision: 3, scale: 2 }).default("0"),
+    reviewCount: integer("review_count").notNull().default(0),
+    isFeatured: boolean("is_featured").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    iconName: text("icon_name").default("cube-outline"),
+    accentColor: text("accent_color").default("#FBBF24"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    catIdx: index("products_category_idx").on(t.storeCategory),
+    vendorIdx: index("products_vendor_idx").on(t.vendorId),
+    activeIdx: index("products_active_idx").on(t.isActive),
+  }),
+);
+
+export const merchDesigns = pgTable(
+  "merch_designs",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    stateCode: varchar("state_code", { length: 2 }).references(() => states.code, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    slug: text("slug").notNull().unique(),
+    theme: text("theme").notNull(),
+    description: text("description"),
+    imageUrl: text("image_url").notNull(),
+    backImageUrl: text("back_image_url"),
+    palette: jsonb("palette").$type<string[]>().default(sql`'[]'::jsonb`),
+    tags: jsonb("tags").$type<string[]>().default(sql`'[]'::jsonb`),
+    isPlaceholder: boolean("is_placeholder").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    stateIdx: index("merch_designs_state_idx").on(t.stateCode),
+    activeIdx: index("merch_designs_active_idx").on(t.isActive),
+  }),
+);
+
+export const merchProducts = pgTable(
+  "merch_products",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    designId: text("design_id").notNull().references(() => merchDesigns.id, { onDelete: "cascade" }),
+    productType: merchProductTypeEnum("product_type").notNull(),
+    color: text("color").notNull().default("white"),
+    sizes: jsonb("sizes").$type<string[]>().default(sql`'[]'::jsonb`),
+    price: integer("price_cents").notNull(),
+    shippingCost: integer("shipping_cost_cents").notNull().default(599),
+    mockupUrl: text("mockup_url").notNull(),
+    printfulVariantId: text("printful_variant_id"),
+    sku: text("sku"),
+    stock: integer("stock"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    designIdx: index("merch_products_design_idx").on(t.designId),
+    typeIdx: index("merch_products_type_idx").on(t.productType),
+  }),
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    orderNumber: text("order_number").notNull().unique(),
+    customerId: text("customer_id").references(() => users.id, { onDelete: "set null" }),
+    customerEmail: text("customer_email").notNull(),
+    customerName: text("customer_name").notNull(),
+    customerPhone: text("customer_phone"),
+    status: orderStatusEnum("status").notNull().default("pending"),
+    subtotal: integer("subtotal_cents").notNull(),
+    shipping: integer("shipping_cents").notNull().default(0),
+    tax: integer("tax_cents").notNull().default(0),
+    total: integer("total_cents").notNull(),
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    shippingAddress: jsonb("shipping_address").$type<{
+      line1: string;
+      line2?: string;
+      city: string;
+      state: string;
+      postalCode: string;
+      country: string;
+    }>(),
+    stripePaymentIntentId: text("stripe_payment_intent_id"),
+    stripeClientSecret: text("stripe_client_secret"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    fulfillmentStatus: text("fulfillment_status").default("none"),
+    fulfillmentRefs: jsonb("fulfillment_refs").$type<{ printfulOrderId?: string; trackingNumber?: string; trackingUrl?: string; carrier?: string }>(),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    customerIdx: index("orders_customer_idx").on(t.customerId),
+    statusIdx: index("orders_status_idx").on(t.status),
+    paymentIntentIdx: uniqueIndex("orders_payment_intent_idx").on(t.stripePaymentIntentId),
+  }),
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    itemType: orderItemTypeEnum("item_type").notNull(),
+    productId: text("product_id").references(() => products.id, { onDelete: "set null" }),
+    merchProductId: text("merch_product_id").references(() => merchProducts.id, { onDelete: "set null" }),
+    designId: text("design_id").references(() => merchDesigns.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    variantLabel: text("variant_label"),
+    size: text("size"),
+    color: text("color"),
+    imageUrl: text("image_url"),
+    unitPrice: integer("unit_price_cents").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    lineTotal: integer("line_total_cents").notNull(),
+    rentalDays: integer("rental_days"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    orderIdx: index("order_items_order_idx").on(t.orderId),
+  }),
+);
+
+export const productsRelations = relations(products, ({ one }) => ({
+  vendor: one(vendors, { fields: [products.vendorId], references: [vendors.id] }),
+}));
+
+export const merchDesignsRelations = relations(merchDesigns, ({ one, many }) => ({
+  state: one(states, { fields: [merchDesigns.stateCode], references: [states.code] }),
+  products: many(merchProducts),
+}));
+
+export const merchProductsRelations = relations(merchProducts, ({ one }) => ({
+  design: one(merchDesigns, { fields: [merchProducts.designId], references: [merchDesigns.id] }),
+}));
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  customer: one(users, { fields: [orders.customerId], references: [users.id] }),
+  items: many(orderItems),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
+  product: one(products, { fields: [orderItems.productId], references: [products.id] }),
+  merchProduct: one(merchProducts, { fields: [orderItems.merchProductId], references: [merchProducts.id] }),
+  design: one(merchDesigns, { fields: [orderItems.designId], references: [merchDesigns.id] }),
+}));
+
+export const insertProductSchema = createInsertSchema(products).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  rating: true,
+  reviewCount: true,
+});
+
+export const insertMerchDesignSchema = createInsertSchema(merchDesigns).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertMerchProductSchema = createInsertSchema(merchProducts).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertOrderSchema = createInsertSchema(orders).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  orderNumber: true,
+  status: true,
+  paidAt: true,
+});
+
+export const insertOrderItemSchema = createInsertSchema(orderItems).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const cartItemSchema = z.discriminatedUnion("itemType", [
+  z.object({
+    itemType: z.literal("equipment"),
+    productId: z.string().min(1),
+    quantity: z.number().int().min(1).max(99),
+    rentalDays: z.number().int().min(1).max(365).optional(),
+  }),
+  z.object({
+    itemType: z.literal("merch"),
+    merchProductId: z.string().min(1),
+    quantity: z.number().int().min(1).max(99),
+    size: z.string().min(1).max(20),
+  }),
+]);
+
+export const checkoutSchema = z.object({
+  customerEmail: z.string().email(),
+  customerName: z.string().min(1).max(120),
+  customerPhone: z.string().max(40).optional(),
+  shippingAddress: z.object({
+    line1: z.string().min(1).max(200),
+    line2: z.string().max(200).optional(),
+    city: z.string().min(1).max(100),
+    state: z.string().min(2).max(2),
+    postalCode: z.string().min(3).max(20),
+    country: z.string().length(2).default("US"),
+  }),
+  items: z.array(cartItemSchema).min(1).max(50),
+  notes: z.string().max(500).optional(),
+});
+
+export type CartItemInput = z.infer<typeof cartItemSchema>;
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+/* ============================================================================
  * TYPES
  * ========================================================================== */
 
@@ -1369,5 +1663,21 @@ export type FleetContract = typeof fleetContracts.$inferSelect;
 export type InsertFleetContract = typeof fleetContracts.$inferInsert;
 export type FleetAsset = typeof fleetAssets.$inferSelect;
 export type InsertFleetAsset = typeof fleetAssets.$inferInsert;
+
+export type Product = typeof products.$inferSelect;
+export type InsertProduct = typeof products.$inferInsert;
+export type MerchDesign = typeof merchDesigns.$inferSelect;
+export type InsertMerchDesign = typeof merchDesigns.$inferInsert;
+export type MerchProduct = typeof merchProducts.$inferSelect;
+export type InsertMerchProduct = typeof merchProducts.$inferInsert;
+export type Order = typeof orders.$inferSelect;
+export type InsertOrder = typeof orders.$inferInsert;
+export type OrderItem = typeof orderItems.$inferSelect;
+export type InsertOrderItem = typeof orderItems.$inferInsert;
+export type ProductStoreCategory = (typeof productStoreCategoryEnum.enumValues)[number];
+export type ProductSaleType = (typeof productSaleTypeEnum.enumValues)[number];
+export type MerchProductType = (typeof merchProductTypeEnum.enumValues)[number];
+export type OrderStatus = (typeof orderStatusEnum.enumValues)[number];
+export type OrderItemType = (typeof orderItemTypeEnum.enumValues)[number];
 
 export type PublicUser = Omit<User, "passwordHash">;

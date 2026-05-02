@@ -80,6 +80,28 @@ export default function HomeScreen() {
           </AnimatedPressable>
         </View>
 
+        {/* PickRV Shop banner */}
+        <View style={styles.shopBanner}>
+          <AnimatedPressable
+            onPress={() => router.push("/shop/equipment")}
+            style={[styles.shopTile, { borderColor: Colors.gold + "55" }]}
+            testID="home-shop-equipment"
+          >
+            <Ionicons name="construct-outline" size={24} color={Colors.gold} />
+            <Text style={styles.shopTileKicker}>RENT · BUY</Text>
+            <Text style={styles.shopTileTitle}>Equipment Store</Text>
+          </AnimatedPressable>
+          <AnimatedPressable
+            onPress={() => router.push("/shop/merch")}
+            style={[styles.shopTile, { borderColor: Colors.auroraGreen + "55" }]}
+            testID="home-shop-merch"
+          >
+            <Ionicons name="shirt-outline" size={24} color={Colors.auroraGreen} />
+            <Text style={styles.shopTileKicker}>50 STATES · POD</Text>
+            <Text style={styles.shopTileTitle}>State Merch</Text>
+          </AnimatedPressable>
+        </View>
+
         {/* Categories */}
         <SectionHeader title="Browse categories" />
         {categoriesQ.data ? (
@@ -230,6 +252,18 @@ const styles = StyleSheet.create({
   sectionTitle: { fontFamily: "Outfit_700Bold", fontSize: 18, color: Colors.snow },
   sectionAction: { fontFamily: "DMSans_600SemiBold", color: Colors.auroraGreen, fontSize: 13 },
   hList: { paddingHorizontal: 20, gap: 12 },
+  shopBanner: { flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 18 },
+  shopTile: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: Colors.glass,
+    borderWidth: 1,
+    gap: 4,
+  },
+  shopTileKicker: { fontFamily: "DMSans_700Bold", fontSize: 9, color: Colors.frost, letterSpacing: 0.7, marginTop: 6 },
+  shopTileTitle: { fontFamily: "Outfit_700Bold", fontSize: 15, color: Colors.snow },
   column: { paddingHorizontal: 20, gap: 12 },
   placeholder: { height: 80 },
   alaskaCard: {

@@ -32,6 +32,7 @@ import { registerAdminSuppliersRoutes } from "./routes/admin-suppliers";
 import { registerAdminFleetRoutes } from "./routes/admin-fleet";
 import { enqueueSupplierBookingJobForBooking } from "./services/supplier-sync";
 import { registerMarketplaceRoutes, serializePublicListing } from "./routes/marketplace";
+import { registerShopRoutes } from "./routes/shop";
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
@@ -60,6 +61,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // — registered first so /api/listings/featured & /api/listings/search are
   // matched before the catch-all /api/listings/:id legacy handler below.
   registerMarketplaceRoutes(app);
+
+  // Shop routes (equipment store + per-state print-on-demand merch + orders).
+  registerShopRoutes(app);
 
   /* ----------------------------- Auth ---------------------------------- */
 
