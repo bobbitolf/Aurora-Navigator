@@ -15,6 +15,7 @@ import {
   hashPassword,
   verifyPassword,
   requireAuth,
+  requireRole,
 } from "./auth";
 
 const updateProfileSchema = z.object({
@@ -68,9 +69,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      req.session.userId = user.id;
-      req.session.role = user.role;
-      res.status(201).json({ user: publicUser(user) });
+      // Rotate session ID on auth boundary to prevent fixation
+      req.session.regenerate((regenErr) => {
+        if (regenErr) return handleError(res, regenErr);
+        req.session.userId = user.id;
+        req.session.role = user.role;
+        req.session.save((saveErr) => {
+          if (saveErr) return handleError(res, saveErr);
+          res.status(201).json({ user: publicUser(user) });
+        });
+      });
     } catch (err) {
       handleError(res, err);
     }
@@ -87,9 +95,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!ok) {
         return res.status(401).json({ message: "Invalid email or password" });
       }
-      req.session.userId = user.id;
-      req.session.role = user.role;
-      res.json({ user: publicUser(user) });
+      // Rotate session ID on auth boundary to prevent fixation
+      req.session.regenerate((regenErr) => {
+        if (regenErr) return handleError(res, regenErr);
+        req.session.userId = user.id;
+        req.session.role = user.role;
+        req.session.save((saveErr) => {
+          if (saveErr) return handleError(res, saveErr);
+          res.json({ user: publicUser(user) });
+        });
+      });
     } catch (err) {
       handleError(res, err);
     }
@@ -188,7 +203,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   /* ------------------------- Vendor self ------------------------------- */
 
-  app.get("/api/vendors/me", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/vendors/me", requireRole("vendor", "admin", "superadmin"), async (req: Request, res: Response) => {
     try {
       const vendor = await storage.getVendorByUserId(req.session.userId!);
       if (!vendor) return res.status(404).json({ message: "Vendor profile not found" });

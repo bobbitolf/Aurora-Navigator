@@ -140,32 +140,25 @@ export class DbStorage implements IStorage {
     if (opts.stateCode) conds.push(eq(listings.stateCode, opts.stateCode.toUpperCase()));
     if (opts.vendorId) conds.push(eq(listings.vendorId, opts.vendorId));
 
-    let q = db
-      .select()
-      .from(listings)
-      .where(and(...conds))
-      .orderBy(desc(listings.isFeatured), desc(listings.createdAt));
-
     if (opts.categorySlug) {
       const [cat] = await db
         .select({ id: vehicleCategories.id })
         .from(vehicleCategories)
         .where(eq(vehicleCategories.slug, opts.categorySlug))
         .limit(1);
-      if (cat) {
-        return db
-          .select()
-          .from(listings)
-          .where(and(...conds, eq(listings.categoryId, cat.id)))
-          .orderBy(desc(listings.isFeatured), desc(listings.createdAt))
-          .limit(opts.limit ?? 100);
+      if (!cat) {
+        // Unknown category slug → caller intent is "this category only", so return empty.
+        return [];
       }
+      conds.push(eq(listings.categoryId, cat.id));
     }
 
-    if (opts.limit) {
-      return q.limit(opts.limit);
-    }
-    return q;
+    return db
+      .select()
+      .from(listings)
+      .where(and(...conds))
+      .orderBy(desc(listings.isFeatured), desc(listings.createdAt))
+      .limit(opts.limit ?? 100);
   }
 
   async getListingById(id: string): Promise<Listing | undefined> {
