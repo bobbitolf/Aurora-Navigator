@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { ComponentProps, useMemo, useState } from "react";
 import { StyleSheet, View, Text, ScrollView } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -6,11 +6,12 @@ import { GlassCard } from "@/components/GlassCard";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import Colors, { CategoryColors } from "@/constants/colors";
 
+type MdiName = ComponentProps<typeof MaterialCommunityIcons>["name"];
 type CategoryKey = keyof typeof CATEGORY_BASELINE;
 
 const CATEGORY_BASELINE: Record<
   string,
-  { label: string; icon: string; pricePerDay: number; mpg: number }
+  { label: string; icon: MdiName; pricePerDay: number; mpg: number }
 > = {
   rv: { label: "RV", icon: "rv-truck", pricePerDay: 199, mpg: 9 },
   motor: { label: "Auto", icon: "car-sports", pricePerDay: 89, mpg: 26 },
@@ -146,7 +147,7 @@ export function TripCostCalculator() {
               testID={`tcc-cat-${key}`}
             >
               <MaterialCommunityIcons
-                name={cat.icon as any}
+                name={cat.icon}
                 size={16}
                 color={active ? c : Colors.frost}
               />

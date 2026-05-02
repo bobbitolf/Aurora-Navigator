@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { ComponentProps, useMemo, useState } from "react";
 import { StyleSheet, View, Text, ScrollView } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -6,13 +6,14 @@ import { GlassCard } from "@/components/GlassCard";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import Colors, { CategoryColors } from "@/constants/colors";
 
+type MdiName = ComponentProps<typeof MaterialCommunityIcons>["name"];
 type CategoryKey = keyof typeof CATEGORY_PROFILE;
 
 // Index 0..100 by month (Jan = 0). Higher = more expensive / busier.
 // Curated to match real US rental seasonality patterns.
 const CATEGORY_PROFILE: Record<
   string,
-  { label: string; icon: string; index: number[] }
+  { label: string; icon: MdiName; index: number[] }
 > = {
   rv: {
     label: "RVs",
@@ -134,7 +135,7 @@ export function SeasonalPriceIndex() {
               testID={`spi-cat-${key}`}
             >
               <MaterialCommunityIcons
-                name={CATEGORY_PROFILE[key].icon as any}
+                name={CATEGORY_PROFILE[key].icon}
                 size={14}
                 color={active ? c : Colors.frost}
               />

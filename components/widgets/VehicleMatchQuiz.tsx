@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { ComponentProps, useMemo, useState } from "react";
 import { StyleSheet, View, Text } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -6,6 +6,9 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { GlassCard } from "@/components/GlassCard";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import Colors, { CategoryColors } from "@/constants/colors";
+
+type MdiName = ComponentProps<typeof MaterialCommunityIcons>["name"];
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 type Answers = {
   group?: "solo" | "couple" | "family" | "crew";
@@ -18,7 +21,7 @@ type CategoryKey = keyof typeof CATEGORY_META;
 
 const CATEGORY_META: Record<
   string,
-  { label: string; icon: string; tagline: string }
+  { label: string; icon: MdiName; tagline: string }
 > = {
   rv: { label: "RV / Motorhome", icon: "rv-truck", tagline: "Sleep, drive, repeat" },
   motor: { label: "Car / SUV", icon: "car-sports", tagline: "Daily-driver freedom" },
@@ -29,9 +32,15 @@ const CATEGORY_META: Record<
   equipment: { label: "Heavy gear", icon: "tractor", tagline: "Job-site ready" },
 };
 
-const QUESTIONS = [
+type Question = {
+  key: keyof Answers;
+  title: string;
+  options: { value: string; label: string; icon: IoniconName }[];
+};
+
+const QUESTIONS: Question[] = [
   {
-    key: "group" as const,
+    key: "group",
     title: "Who's coming along?",
     options: [
       { value: "solo", label: "Just me", icon: "person" },
@@ -41,7 +50,7 @@ const QUESTIONS = [
     ],
   },
   {
-    key: "terrain" as const,
+    key: "terrain",
     title: "Where are you going?",
     options: [
       { value: "highway", label: "Highway", icon: "speedometer" },
@@ -51,7 +60,7 @@ const QUESTIONS = [
     ],
   },
   {
-    key: "season" as const,
+    key: "season",
     title: "When?",
     options: [
       { value: "summer", label: "Summer", icon: "sunny" },
@@ -60,7 +69,7 @@ const QUESTIONS = [
     ],
   },
   {
-    key: "comfort" as const,
+    key: "comfort",
     title: "Comfort level?",
     options: [
       { value: "basic", label: "Just essentials", icon: "leaf" },
@@ -68,7 +77,7 @@ const QUESTIONS = [
       { value: "luxury", label: "Top of the line", icon: "diamond" },
     ],
   },
-] as const;
+];
 
 function recommend(a: Answers): { category: CategoryKey; score: number } {
   const scores: Partial<Record<CategoryKey, number>> = {};
@@ -172,7 +181,7 @@ export function VehicleMatchQuiz() {
 
         <Animated.View entering={FadeIn.duration(400)} style={styles.resultBody}>
           <View style={[styles.resultIcon, { backgroundColor: accent + "1A" }]}>
-            <MaterialCommunityIcons name={meta.icon as any} size={48} color={accent} />
+            <MaterialCommunityIcons name={meta.icon} size={48} color={accent} />
           </View>
           <Text style={[styles.resultTitle, { color: accent }]}>{meta.label}</Text>
           <Text style={styles.resultTagline}>{meta.tagline}</Text>
@@ -233,7 +242,7 @@ export function VehicleMatchQuiz() {
               style={styles.optionChip}
               testID={`vmq-${q.key}-${opt.value}`}
             >
-              <Ionicons name={opt.icon as any} size={18} color={Colors.snow} />
+              <Ionicons name={opt.icon} size={18} color={Colors.snow} />
               <Text style={styles.optionLabel}>{opt.label}</Text>
             </AnimatedPressable>
           ))}
