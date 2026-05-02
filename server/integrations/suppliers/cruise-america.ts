@@ -11,8 +11,8 @@
  *  1. Sign Cruise America's API partner agreement (legal team)
  *  2. Add `CRUISE_AMERICA_API_KEY` (and any other credentials they issue) to
  *     Replit secrets and reference them via `supplier.credentials_ref`.
- *  3. Implement `fetchInventory`, `fetchAvailability`, `pushBooking`, and
- *     `cancelBooking` against the documented endpoints.
+ *  3. Implement `fetchInventory`, `fetchAvailability`, `fetchUpdates`,
+ *     `createBooking`, and `cancelBooking` against the documented endpoints.
  */
 import type { SupplierAdapter } from "./types";
 

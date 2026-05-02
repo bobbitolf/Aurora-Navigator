@@ -13,6 +13,7 @@ import {
   vehicleCategories,
   vendors,
   users,
+  type Listing,
 } from "@shared/schema";
 import { requireAuth } from "../auth";
 
@@ -609,13 +610,61 @@ export function registerMarketplaceRoutes(app: Express) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Whitelist of listing columns safe to expose on PUBLIC endpoints.
- * Internal-only columns (tier, externalSource, externalId, fleetAssetId,
- * stripeAccountId etc.) are deliberately omitted — they leak provenance
- * about whether inventory came from a third-party supplier or the PickRV
- * owned fleet, which is not something the customer needs to know.
+ * Public-facing listing DTO. The shape is the explicit subset of `Listing`
+ * fields that customers and unauthenticated visitors are allowed to see.
+ *
+ * Internal columns deliberately omitted — these are operational details that
+ * leak business model information to competitors and have no consumer value:
+ *   - `tier` (self_service | api_partner | pickrv_owned)
+ *   - `externalSource` / `externalId` (third-party feed identifiers)
+ *   - `fleetAssetId` (link to PickRV-owned `fleet_assets` row)
  */
-export function serializePublicListing(listing: any) {
+export type PublicListing = Pick<
+  Listing,
+  | "id"
+  | "vendorId"
+  | "stateCode"
+  | "categoryId"
+  | "subcategoryId"
+  | "title"
+  | "slug"
+  | "description"
+  | "year"
+  | "make"
+  | "model"
+  | "pricePerDay"
+  | "pricePerWeek"
+  | "pricePerMonth"
+  | "cleaningFee"
+  | "securityDeposit"
+  | "mileageIncluded"
+  | "extraMileRate"
+  | "minRentalDays"
+  | "maxRentalDays"
+  | "pickupCity"
+  | "pickupAddress"
+  | "pickupLatitude"
+  | "pickupLongitude"
+  | "amenities"
+  | "specs"
+  | "status"
+  | "isFeatured"
+  | "rating"
+  | "reviewCount"
+  | "bookingsCount"
+  | "viewCount"
+  | "createdAt"
+  | "updatedAt"
+>;
+
+export function serializePublicListing(listing: Listing): PublicListing;
+export function serializePublicListing(listing: null | undefined): null;
+export function serializePublicListing(
+  listing: Listing | null | undefined,
+): PublicListing | null;
+export function serializePublicListing(
+  listing: Listing | null | undefined,
+): PublicListing | null {
   if (!listing) return null;
   return {
     id: listing.id,
@@ -634,16 +683,16 @@ export function serializePublicListing(listing: any) {
     pricePerMonth: listing.pricePerMonth,
     cleaningFee: listing.cleaningFee,
     securityDeposit: listing.securityDeposit,
+    mileageIncluded: listing.mileageIncluded,
+    extraMileRate: listing.extraMileRate,
     minRentalDays: listing.minRentalDays,
     maxRentalDays: listing.maxRentalDays,
-    mileage: listing.mileage,
     pickupCity: listing.pickupCity,
     pickupAddress: listing.pickupAddress,
     pickupLatitude: listing.pickupLatitude,
     pickupLongitude: listing.pickupLongitude,
     amenities: listing.amenities,
     specs: listing.specs,
-    coverImageUrl: listing.coverImageUrl,
     status: listing.status,
     isFeatured: listing.isFeatured,
     rating: listing.rating,
@@ -655,7 +704,17 @@ export function serializePublicListing(listing: any) {
   };
 }
 
-function serializeListingRow(row: any) {
+interface ListingRowJoin {
+  listing: Listing;
+  coverUrl?: string | null;
+  vendorName?: string | null;
+  stateName?: string | null;
+  stateAccentColor?: string | null;
+  categorySlug?: string | null;
+  categoryName?: string | null;
+}
+
+function serializeListingRow(row: ListingRowJoin) {
   return {
     ...serializePublicListing(row.listing),
     coverUrl: row.coverUrl ?? null,

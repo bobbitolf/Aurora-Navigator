@@ -496,6 +496,12 @@ export const bookings = pgTable(
     cancelledAt: timestamp("cancelled_at"),
     cancellationReason: text("cancellation_reason"),
     confirmationCode: varchar("confirmation_code", { length: 16 }).unique(),
+    // Free-form metadata used for upstream-supplier integration:
+    //   - externalConfirmationId: id returned by adapter.createBooking
+    //   - externalUrl: customer-visible deep link from supplier
+    //   - lastSyncedAt: ISO timestamp of last successful supplier sync
+    // Never returned to public API consumers (admin/vendor portals only).
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

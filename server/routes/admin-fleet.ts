@@ -426,6 +426,252 @@ export function registerAdminFleetRoutes(app: Express) {
     },
   );
 
+  /* ----- bulk fleet operations -----
+   *
+   * These three endpoints satisfy the Fleet Manager acceptance criteria
+   * for moving large numbers of vehicles between states/seasons without
+   * editing each row individually:
+   *   - bulk-state:   reassign N assets to a new state (e.g. snowbird
+   *                   migration FL -> AZ at end of winter season).
+   *   - bulk-pricing: apply a daily-rate change across N assets (e.g.
+   *                   peak-season +20% on all class-C in TX).
+   *   - out-of-service: take a single asset out of rotation with a
+   *                     reason (e.g. major repair, decommissioning).
+   *
+   * All three keep any published `listings` rows in sync so the
+   * marketplace doesn't continue advertising stale state/price/active
+   * status while a fleet operator works through their fleet.
+   */
+  app.post(
+    "/api/admin/fleet/assets/bulk-state",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const body = z
+          .object({
+            assetIds: z.array(z.string().uuid()).min(1).max(500),
+            stateCode: z.string().length(2).regex(/^[A-Z]{2}$/),
+            currentCity: z.string().min(1).max(120).optional(),
+          })
+          .parse(req.body);
+
+        const [stateRow] = await db
+          .select({ code: states.code })
+          .from(states)
+          .where(eq(states.code, body.stateCode))
+          .limit(1);
+        if (!stateRow) {
+          return res.status(400).json({ message: "Invalid state code" });
+        }
+
+        const updated = await db.transaction(async (tx) => {
+          const assetUpdate = await tx
+            .update(fleetAssets)
+            .set({
+              currentStateCode: body.stateCode,
+              ...(body.currentCity ? { currentCity: body.currentCity } : {}),
+              updatedAt: new Date(),
+            })
+            .where(dsql`${fleetAssets.id} = ANY(${body.assetIds})`)
+            .returning({ id: fleetAssets.id, listingId: fleetAssets.listingId });
+
+          // Cascade to the published listings so the marketplace doesn't
+          // keep showing the old state on assets that are already live.
+          const listingIds = assetUpdate
+            .map((a) => a.listingId)
+            .filter((id): id is string => id != null);
+          if (listingIds.length > 0) {
+            await tx
+              .update(listings)
+              .set({
+                stateCode: body.stateCode,
+                ...(body.currentCity ? { pickupCity: body.currentCity } : {}),
+                updatedAt: new Date(),
+              })
+              .where(dsql`${listings.id} = ANY(${listingIds})`);
+          }
+          return assetUpdate.length;
+        });
+
+        await logFleetAction(
+          req,
+          "fleet.asset.bulk_state",
+          "fleet_asset",
+          "bulk",
+          { assetIds: body.assetIds, stateCode: body.stateCode },
+        );
+        res.json({ updated });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/fleet/assets/bulk-pricing",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const body = z
+          .object({
+            assetIds: z.array(z.string().uuid()).min(1).max(500),
+            // Either replace the price outright OR apply a percentage
+            // multiplier (e.g. 1.20 = +20% peak-season uplift).
+            pricePerDayCents: z.number().int().min(1000).max(2_000_000).optional(),
+            multiplier: z.number().min(0.1).max(10).optional(),
+          })
+          .refine(
+            (v) =>
+              (v.pricePerDayCents != null) !== (v.multiplier != null),
+            {
+              message:
+                "Provide exactly one of pricePerDayCents or multiplier (not both).",
+            },
+          )
+          .parse(req.body);
+
+        const updated = await db.transaction(async (tx) => {
+          let assetIdsTouched: { id: string; listingId: string | null; price: number }[] = [];
+          if (body.pricePerDayCents != null) {
+            const rows = await tx
+              .update(fleetAssets)
+              .set({
+                pricePerDayCents: body.pricePerDayCents,
+                updatedAt: new Date(),
+              })
+              .where(dsql`${fleetAssets.id} = ANY(${body.assetIds})`)
+              .returning({
+                id: fleetAssets.id,
+                listingId: fleetAssets.listingId,
+                price: fleetAssets.pricePerDayCents,
+              });
+            assetIdsTouched = rows.map((r) => ({
+              id: r.id,
+              listingId: r.listingId,
+              price: r.price ?? body.pricePerDayCents!,
+            }));
+          } else if (body.multiplier != null) {
+            // Apply per-row multiplier in SQL so we don't issue N updates.
+            const rows = await tx
+              .update(fleetAssets)
+              .set({
+                pricePerDayCents: dsql`ROUND(${fleetAssets.pricePerDayCents} * ${body.multiplier})::int`,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  dsql`${fleetAssets.id} = ANY(${body.assetIds})`,
+                  dsql`${fleetAssets.pricePerDayCents} IS NOT NULL`,
+                ),
+              )
+              .returning({
+                id: fleetAssets.id,
+                listingId: fleetAssets.listingId,
+                price: fleetAssets.pricePerDayCents,
+              });
+            assetIdsTouched = rows.map((r) => ({
+              id: r.id,
+              listingId: r.listingId,
+              price: r.price ?? 0,
+            }));
+          }
+
+          // Mirror per-asset price changes onto the published listings so
+          // the marketplace and any open booking quotes pick up the new
+          // rate immediately.
+          for (const row of assetIdsTouched) {
+            if (!row.listingId) continue;
+            await tx
+              .update(listings)
+              .set({ pricePerDay: row.price, updatedAt: new Date() })
+              .where(eq(listings.id, row.listingId));
+          }
+          return assetIdsTouched.length;
+        });
+
+        await logFleetAction(
+          req,
+          "fleet.asset.bulk_pricing",
+          "fleet_asset",
+          "bulk",
+          {
+            assetIds: body.assetIds,
+            pricePerDayCents: body.pricePerDayCents,
+            multiplier: body.multiplier,
+          },
+        );
+        res.json({ updated });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/fleet/assets/:id/out-of-service",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const body = z
+          .object({
+            reason: z.string().min(2).max(500),
+            // When true, also pause the published listing so customers
+            // can't book the asset while it's out.
+            pauseListing: z.boolean().optional().default(true),
+          })
+          .parse(req.body);
+
+        const result = await db.transaction(async (tx) => {
+          // Read current metadata so we can preserve unrelated keys.
+          const [existing] = await tx
+            .select({ metadata: fleetAssets.metadata })
+            .from(fleetAssets)
+            .where(eq(fleetAssets.id, String(req.params.id)))
+            .limit(1);
+          if (!existing) return null;
+          const prevMeta =
+            (existing.metadata as Record<string, unknown> | null) ?? {};
+
+          const [asset] = await tx
+            .update(fleetAssets)
+            .set({
+              status: "out_of_service",
+              metadata: {
+                ...prevMeta,
+                outOfServiceReason: body.reason,
+                outOfServiceAt: new Date().toISOString(),
+                outOfServiceBy: req.session.userId ?? null,
+              },
+              updatedAt: new Date(),
+            })
+            .where(eq(fleetAssets.id, String(req.params.id)))
+            .returning();
+          if (!asset) return null;
+
+          if (body.pauseListing && asset.listingId) {
+            await tx
+              .update(listings)
+              .set({ status: "paused", updatedAt: new Date() })
+              .where(eq(listings.id, asset.listingId));
+          }
+          return asset;
+        });
+        if (!result) return res.status(404).json({ message: "Asset not found" });
+
+        await logFleetAction(
+          req,
+          "fleet.asset.out_of_service",
+          "fleet_asset",
+          result.id,
+          { reason: body.reason, pausedListing: body.pauseListing },
+        );
+        res.json({ asset: result });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
   /**
    * Bulk CSV import — body is `{ rows: Array<UpsertAssetInput> }` already
    * parsed client-side. We validate every row, abort the entire batch if

@@ -25,6 +25,8 @@ import {
   supplierSyncJobs,
   vendors,
   listings,
+  bookings,
+  users,
   vehicleCategories,
   states,
   type SupplierIntegration,
@@ -507,22 +509,235 @@ async function processQueuedJobs() {
 }
 
 async function executeJob(
-  _jobId: string,
+  jobId: string,
   kind: SupplierJobKind,
   supplierId: string,
 ) {
+  const [supplier] = await db
+    .select()
+    .from(supplierIntegrations)
+    .where(eq(supplierIntegrations.id, supplierId))
+    .limit(1);
+  if (!supplier) throw new Error("supplier not found");
+
   if (kind === "inventory") {
-    const [supplier] = await db
-      .select()
-      .from(supplierIntegrations)
-      .where(eq(supplierIntegrations.id, supplierId))
-      .limit(1);
-    if (!supplier) throw new Error("supplier not found");
     await runInventoryPull(supplier);
     return;
   }
-  // booking_create / booking_cancel / availability — adapters opt in.
-  // The current generic-feed adapter is read-only so these jobs are a no-op
-  // unless an adapter implements the corresponding method. The worker still
-  // marks them succeeded so the job table doesn't fill with retries.
+
+  if (kind === "booking_create" || kind === "booking_cancel") {
+    await runBookingJob(jobId, kind, supplier);
+    return;
+  }
+
+  if (kind === "availability") {
+    // Adapters opt in via fetchAvailability. We log a warning when a job
+    // is queued for a supplier whose adapter doesn't implement it instead
+    // of silently succeeding, so misconfiguration is visible.
+    const adapter = getSupplierAdapter(supplier.adapterType);
+    if (!adapter.fetchAvailability) {
+      console.warn(
+        `[supplier-sync] availability job ${jobId} skipped — adapter ${supplier.adapterType} has no fetchAvailability`,
+      );
+    }
+    // Not yet wired through to a live availability table — placeholder.
+  }
+}
+
+/**
+ * Push or cancel a booking with the upstream supplier. The job's
+ * `idempotencyKey` is stored on the row so retries (after worker crash or
+ * adapter timeout) replay the same upstream call. On success we update the
+ * booking's `metadata` with the supplier's confirmation id so downstream
+ * cancellation can address the same upstream record.
+ */
+async function runBookingJob(
+  jobId: string,
+  kind: "booking_create" | "booking_cancel",
+  supplier: SupplierIntegration,
+) {
+  const [job] = await db
+    .select()
+    .from(supplierSyncJobs)
+    .where(eq(supplierSyncJobs.id, jobId))
+    .limit(1);
+  if (!job) throw new Error(`job ${jobId} not found`);
+  if (!job.bookingId) {
+    throw new Error(`job ${jobId} kind=${kind} has no bookingId`);
+  }
+  if (!job.idempotencyKey) {
+    throw new Error(`job ${jobId} kind=${kind} missing idempotencyKey`);
+  }
+
+  const [bookingRow] = await db
+    .select({
+      booking: bookings,
+      listing: listings,
+      customer: users,
+    })
+    .from(bookings)
+    .leftJoin(listings, eq(listings.id, bookings.listingId))
+    .leftJoin(users, eq(users.id, bookings.customerId))
+    .where(eq(bookings.id, job.bookingId))
+    .limit(1);
+
+  if (!bookingRow || !bookingRow.listing || !bookingRow.customer) {
+    throw new Error(`booking ${job.bookingId} or its listing/customer is missing`);
+  }
+  if (bookingRow.listing.externalSource !== supplier.externalSource) {
+    throw new Error(
+      `booking ${job.bookingId} listing source ${bookingRow.listing.externalSource} does not match supplier ${supplier.externalSource}`,
+    );
+  }
+  const externalListingId = bookingRow.listing.externalId;
+  if (!externalListingId) {
+    throw new Error(
+      `booking ${job.bookingId} listing has no externalId — not an api_partner listing`,
+    );
+  }
+
+  const adapter = getSupplierAdapter(supplier.adapterType);
+  const ctx: SupplierAdapterContext = {
+    supplier,
+    credentials: resolveSupplierCredentials(supplier),
+  };
+
+  const meta =
+    (bookingRow.booking.metadata as Record<string, unknown> | null) ?? {};
+
+  if (kind === "booking_create") {
+    if (!adapter.createBooking) {
+      throw new Error(
+        `adapter ${supplier.adapterType} does not implement createBooking — disable booking push for this supplier`,
+      );
+    }
+
+    // Idempotency: if we already recorded a confirmation id on the booking
+    // we treat the job as already-applied and exit successfully without
+    // re-calling the adapter. The adapter is also expected to honour the
+    // idempotency key on its side, but this gives us a fast no-op.
+    if (typeof meta.externalConfirmationId === "string") {
+      return;
+    }
+
+    const result = await adapter.createBooking(ctx, {
+      bookingId: bookingRow.booking.id,
+      externalId: externalListingId,
+      idempotencyKey: job.idempotencyKey,
+      startDate: bookingRow.booking.startDate.toISOString().slice(0, 10),
+      endDate: bookingRow.booking.endDate.toISOString().slice(0, 10),
+      customerName: bookingRow.customer.fullName ?? "",
+      customerEmail: bookingRow.customer.email,
+      customerPhone: bookingRow.customer.phone ?? null,
+      totalCents: bookingRow.booking.totalPrice,
+    });
+
+    await db
+      .update(bookings)
+      .set({
+        metadata: {
+          ...meta,
+          externalConfirmationId: result.externalConfirmationId,
+          externalUrl: result.externalUrl ?? null,
+          lastSupplierSyncAt: new Date().toISOString(),
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(bookings.id, bookingRow.booking.id));
+    return;
+  }
+
+  // booking_cancel
+  if (!adapter.cancelBooking) {
+    throw new Error(
+      `adapter ${supplier.adapterType} does not implement cancelBooking`,
+    );
+  }
+  const externalConfirmationId =
+    typeof meta.externalConfirmationId === "string"
+      ? meta.externalConfirmationId
+      : null;
+  if (!externalConfirmationId) {
+    // Nothing was ever pushed upstream — safely no-op.
+    return;
+  }
+  await adapter.cancelBooking(ctx, {
+    bookingId: bookingRow.booking.id,
+    externalId: externalListingId,
+    externalConfirmationId,
+    idempotencyKey: job.idempotencyKey,
+  });
+  await db
+    .update(bookings)
+    .set({
+      metadata: {
+        ...meta,
+        cancelledUpstreamAt: new Date().toISOString(),
+      },
+      updatedAt: new Date(),
+    })
+    .where(eq(bookings.id, bookingRow.booking.id));
+}
+
+/**
+ * Resolve a supplier's credentials from process.env using the
+ * `credentialsRef` allowlist. The route layer enforces the
+ * `^SUPPLIER_[A-Z][A-Z0-9_]*$` pattern so we know the value is a
+ * scoped Replit secret and not e.g. STRIPE_SECRET_KEY.
+ */
+function resolveSupplierCredentials(
+  supplier: SupplierIntegration,
+): Record<string, string> | null {
+  if (!supplier.credentialsRef) return null;
+  const raw = process.env[supplier.credentialsRef];
+  if (!raw) return null;
+  // Two supported shapes: a JSON object of { key: value } pairs, or a
+  // single bearer token string. The adapter knows which one to expect.
+  if (raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return parsed as Record<string, string>;
+      }
+    } catch {
+      /* fall through to token */
+    }
+  }
+  return { token: raw };
+}
+
+/**
+ * Enqueue a booking_create job for a confirmed booking on an api_partner
+ * listing. Called from the booking confirmation flow. Idempotent — a
+ * second call for the same booking id is a no-op because the
+ * idempotencyKey is unique on supplier_sync_jobs.
+ */
+export async function enqueueBookingCreateJob(args: {
+  bookingId: string;
+  supplierId: string;
+}): Promise<void> {
+  await db
+    .insert(supplierSyncJobs)
+    .values({
+      supplierId: args.supplierId,
+      kind: "booking_create",
+      bookingId: args.bookingId,
+      idempotencyKey: `booking_create:${args.bookingId}`,
+    })
+    .onConflictDoNothing({ target: supplierSyncJobs.idempotencyKey });
+}
+
+export async function enqueueBookingCancelJob(args: {
+  bookingId: string;
+  supplierId: string;
+}): Promise<void> {
+  await db
+    .insert(supplierSyncJobs)
+    .values({
+      supplierId: args.supplierId,
+      kind: "booking_cancel",
+      bookingId: args.bookingId,
+      idempotencyKey: `booking_cancel:${args.bookingId}`,
+    })
+    .onConflictDoNothing({ target: supplierSyncJobs.idempotencyKey });
 }

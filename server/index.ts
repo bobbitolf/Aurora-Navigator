@@ -2,6 +2,7 @@ import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { startSupplierSyncWorker } from "./services/supplier-sync";
+import { backfillSystemVendorTiers } from "./services/system-vendor-tiers";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -253,6 +254,12 @@ function setupErrorHandler(app: express.Application) {
     },
     () => {
       log(`express server serving on port ${port}`);
+      // One-shot data backfills required by Task #19 (vendor-tier infra).
+      // Safe to run on every boot — the function checks for stale rows
+      // before issuing any UPDATE and is idempotent.
+      backfillSystemVendorTiers().catch((err) => {
+        console.error("[boot] backfillSystemVendorTiers failed", err);
+      });
       // Boot the supplier sync worker AFTER the HTTP server is listening so
       // health checks succeed promptly and a worker crash never blocks the
       // express bootstrap.

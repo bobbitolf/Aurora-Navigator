@@ -58,11 +58,41 @@ export interface AvailabilityWindow {
   blockedTo: string;
 }
 
-export interface BookingPushResult {
-  /** Upstream confirmation id we should mirror onto bookings.metadata. */
+export interface BookingCreateResult {
+  /** Upstream confirmation id mirrored onto bookings.metadata. */
   externalConfirmationId: string;
   /** Optional URL the supplier returns for the customer to view the booking. */
   externalUrl?: string;
+}
+
+export interface IncrementalUpdate {
+  externalId: string;
+  externalSource: string;
+  /** Patch to apply to the listing row — only changed fields. */
+  patch: Partial<NormalizedListing>;
+  /** Tombstone — when true the listing should be soft-deleted (status=inactive). */
+  deleted?: boolean;
+}
+
+export interface BookingCreatePayload {
+  bookingId: string;
+  /** Listing's upstream identifier (NormalizedListing.externalId). */
+  externalId: string;
+  /** Replay-safe key the worker stores on supplier_sync_jobs. */
+  idempotencyKey: string;
+  startDate: string;
+  endDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  totalCents: number;
+}
+
+export interface BookingCancelPayload {
+  bookingId: string;
+  externalId: string;
+  externalConfirmationId: string;
+  idempotencyKey: string;
 }
 
 export interface SupplierAdapterContext {
@@ -71,45 +101,40 @@ export interface SupplierAdapterContext {
   credentials: Record<string, string> | null;
 }
 
+/**
+ * Supplier adapter contract.
+ *
+ * Required methods:
+ *  - fetchInventory: full inventory snapshot.
+ *
+ * Optional methods (adapters opt in based on what the upstream supports):
+ *  - fetchAvailability: per-listing availability windows for incremental sync.
+ *  - fetchUpdates: incremental "what changed since X" feed; if absent the
+ *    worker falls back to full fetchInventory pulls.
+ *  - createBooking: push a confirmed booking upstream. Read-only feeds
+ *    should leave this undefined — the worker checks `supportsBookingPush`
+ *    on the supplier row before enqueuing booking_create jobs.
+ *  - cancelBooking: cancel a previously pushed booking upstream.
+ */
 export interface SupplierAdapter {
   /** Stable adapter type — matches `supplier_adapter_type` enum. */
   readonly type: string;
-  /** Pull full inventory snapshot. */
   fetchInventory(ctx: SupplierAdapterContext): Promise<NormalizedListing[]>;
-  /** Optional — incremental availability sync between full pulls. */
   fetchAvailability?(
     ctx: SupplierAdapterContext,
     listingExternalIds: string[],
   ): Promise<AvailabilityWindow[]>;
-  /**
-   * Push a confirmed booking upstream. Adapters that don't support push
-   * booking (read-only feeds) MUST still implement this with a no-op so
-   * the worker doesn't have to special-case them — the worker checks
-   * `supportsBookingPush` on the supplier row before queueing such a job.
-   */
-  pushBooking?(
+  fetchUpdates?(
     ctx: SupplierAdapterContext,
-    booking: {
-      bookingId: string;
-      externalId: string;
-      idempotencyKey: string;
-      startDate: string;
-      endDate: string;
-      customerName: string;
-      customerEmail: string;
-      customerPhone: string | null;
-      totalCents: number;
-    },
-  ): Promise<BookingPushResult>;
-  /** Cancel a previously pushed booking upstream. */
+    since: Date,
+  ): Promise<IncrementalUpdate[]>;
+  createBooking?(
+    ctx: SupplierAdapterContext,
+    booking: BookingCreatePayload,
+  ): Promise<BookingCreateResult>;
   cancelBooking?(
     ctx: SupplierAdapterContext,
-    booking: {
-      bookingId: string;
-      externalId: string;
-      externalConfirmationId: string;
-      idempotencyKey: string;
-    },
+    booking: BookingCancelPayload,
   ): Promise<void>;
 }
 
