@@ -928,7 +928,7 @@ export function registerAdminFleetRoutes(app: Express) {
           if (a.listingId) {
             await db
               .update(listings)
-              .set({ pricePerDayCents: newPrice, updatedAt: new Date() })
+              .set({ pricePerDay: newPrice, updatedAt: new Date() })
               .where(eq(listings.id, a.listingId));
           }
           updated++;
