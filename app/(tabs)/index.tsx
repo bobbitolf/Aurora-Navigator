@@ -12,6 +12,10 @@ import { BookingStatusTracker } from "@/components/BookingStatusTracker";
 import { VehicleCard } from "@/components/VehicleCard";
 import { QuickActions } from "@/components/QuickActions";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { TripCostCalculator } from "@/components/widgets/TripCostCalculator";
+import { VehicleMatchQuiz } from "@/components/widgets/VehicleMatchQuiz";
+import { SeasonalPriceIndex } from "@/components/widgets/SeasonalPriceIndex";
+import { StateDemandPulse } from "@/components/widgets/StateDemandPulse";
 import { FLEET, getVehicleById } from "@/lib/data";
 import Colors from "@/constants/colors";
 
@@ -155,14 +159,38 @@ export default function DashboardScreen() {
           </Animated.View>
         )}
 
+        <Animated.View entering={FadeInDown.delay(420).duration(600)} style={styles.toolsHeader}>
+          <View style={styles.toolsTitleRow}>
+            <Ionicons name="flash" size={18} color={Colors.auroraGreen} />
+            <Text style={styles.sectionTitle}>Smart tools</Text>
+          </View>
+          <Text style={styles.toolsSubtitle}>Plan, compare and save in seconds</Text>
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(440).duration(600)}>
+          <TripCostCalculator />
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(460).duration(600)}>
+          <VehicleMatchQuiz />
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(480).duration(600)}>
+          <SeasonalPriceIndex />
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(500).duration(600)}>
+          <StateDemandPulse />
+        </Animated.View>
+
         {activities.length > 0 && (
-          <Animated.View entering={FadeInDown.delay(450).duration(600)}>
+          <Animated.View entering={FadeInDown.delay(540).duration(600)}>
             <Text style={styles.sectionTitle}>Recent Activity</Text>
             <ActivityFeed activities={activities} />
           </Animated.View>
         )}
 
-        <Animated.View entering={FadeInDown.delay(500).duration(600)}>
+        <Animated.View entering={FadeInDown.delay(580).duration(600)}>
           <Text style={styles.sectionTitle}>Northern Lights Forecast</Text>
           <GlassCard style={styles.auroraCard}>
             <LinearGradient
@@ -251,6 +279,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: Colors.snow,
     marginBottom: 4,
+  },
+  toolsHeader: { gap: 4, marginTop: 4 },
+  toolsTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  toolsSubtitle: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
+    color: Colors.frost,
   },
   fleetScroll: {
     gap: 12,
