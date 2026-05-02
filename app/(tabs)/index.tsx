@@ -30,7 +30,9 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const firstName = user?.fullName?.split(" ")[0] || "Explorer";
 
-  const bookedVehicle = activeBooking ? getVehicleById(activeBooking.vehicleId) : null;
+  // Legacy FLEET id lookup (used until live listing detail screen lands).
+  // ApiBooking exposes listingId; matching FLEET entries by id is best-effort.
+  const bookedVehicle = activeBooking ? getVehicleById(activeBooking.listingId) ?? null : null;
 
   return (
     <View style={styles.container}>
@@ -112,7 +114,7 @@ export default function DashboardScreen() {
                   <Ionicons name="navigate-outline" size={20} color={Colors.auroraGreen} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.tripTitle}>{activeBooking.route}</Text>
+                  <Text style={styles.tripTitle}>{activeBooking.route ?? "Your Trip"}</Text>
                   <Text style={styles.tripSubtitle}>
                     {new Date(activeBooking.startDate).toLocaleDateString("en-US", {
                       month: "short",
@@ -126,7 +128,9 @@ export default function DashboardScreen() {
                   </Text>
                 </View>
                 <View style={styles.tripPrice}>
-                  <Text style={styles.tripPriceValue}>${activeBooking.totalPrice}</Text>
+                  <Text style={styles.tripPriceValue}>
+                    ${(activeBooking.totalPrice / 100).toFixed(0)}
+                  </Text>
                   <Text style={styles.tripPriceLabel}>total</Text>
                 </View>
               </View>
@@ -135,7 +139,7 @@ export default function DashboardScreen() {
                   <View style={styles.tripLocDot} />
                   <View>
                     <Text style={styles.tripLocLabel}>Pickup</Text>
-                    <Text style={styles.tripLocValue}>{activeBooking.pickupLocation}</Text>
+                    <Text style={styles.tripLocValue}>{activeBooking.pickupLocation ?? "—"}</Text>
                   </View>
                 </View>
                 <View style={styles.tripLocDivider} />
@@ -143,7 +147,7 @@ export default function DashboardScreen() {
                   <View style={[styles.tripLocDot, { backgroundColor: Colors.auroraPurple }]} />
                   <View>
                     <Text style={styles.tripLocLabel}>Dropoff</Text>
-                    <Text style={styles.tripLocValue}>{activeBooking.dropoffLocation}</Text>
+                    <Text style={styles.tripLocValue}>{activeBooking.dropoffLocation ?? "—"}</Text>
                   </View>
                 </View>
               </View>

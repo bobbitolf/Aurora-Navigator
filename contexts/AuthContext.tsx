@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { apiRequest, getQueryFn, queryClient } from "@/lib/query-client";
+import { fetch } from "expo/fetch";
+import { apiRequest, getApiUrl, queryClient } from "@/lib/query-client";
 import type { TravelStyle } from "@/lib/types";
 
 export type UserRole = "customer" | "vendor" | "admin" | "superadmin";
@@ -49,14 +50,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function loadSession() {
     try {
-      const fetchMe = getQueryFn<{ user: AuthUser } | null>({ on401: "returnNull" });
-      const result = await fetchMe({
-        queryKey: ["/api/auth/me"],
-        signal: new AbortController().signal,
-        meta: undefined,
-      } as any);
-      if (result?.user) {
-        setUser(result.user);
+      const baseUrl = getApiUrl();
+      const url = new URL("/api/auth/me", baseUrl);
+      const res = await fetch(url.toString(), { credentials: "include" });
+      if (res.status === 401) {
+        const guestFlag = await AsyncStorage.getItem(GUEST_KEY);
+        if (guestFlag === "true") setIsGuest(true);
+        return;
+      }
+      if (!res.ok) {
+        return;
+      }
+      const json = (await res.json()) as { user: AuthUser } | null;
+      if (json?.user) {
+        setUser(json.user);
         setIsGuest(false);
       } else {
         const guestFlag = await AsyncStorage.getItem(GUEST_KEY);

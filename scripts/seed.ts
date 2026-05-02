@@ -1,13 +1,18 @@
 /**
  * PickRV.com seed script
+ *
  * - 50 US states with brand accent colors
- * - Vehicle categories (rv, motor, boat, jet_ski, snowmobile, jeep, equipment, trailer)
- * - Subcategories
- * - System vendor "PickRV Alaska Fleet" + 4 Alaska RV listings (migrated from lib/data.ts)
- * - Default super_admin user
+ * - 8 vehicle categories + subcategories
+ * - System vendor "PickRV Alaska Fleet" + 4 Alaska RV listings
+ *   (migrated from the legacy lib/data.ts FLEET array)
+ * - Default super_admin user (env-overridable; FAILS in production
+ *   unless PICKRV_SUPERADMIN_EMAIL + PICKRV_SUPERADMIN_PASSWORD are set)
+ * - 8 starter transactional email templates
+ *
+ * Money fields throughout the schema are stored as INTEGER CENTS.
  *
  * Run with: tsx scripts/seed.ts
- * Idempotent: uses ON CONFLICT DO NOTHING-ish patterns so re-running won't dupe.
+ * Idempotent: re-running won't duplicate rows.
  */
 import "dotenv/config";
 import { sql, eq } from "drizzle-orm";
@@ -20,6 +25,7 @@ import {
   users,
   vendors,
   listings,
+  emailTemplates,
 } from "../shared/schema";
 
 /* ---------------------------- 50 STATES ---------------------------------- */
@@ -89,99 +95,53 @@ const STATES: StateSeed[] = [
 /* --------------------------- CATEGORIES ---------------------------------- */
 
 const CATEGORIES: Array<{ slug: string; name: string; iconName: string; accentColor: string; sortOrder: number; subs: Array<{ slug: string; name: string; icon?: string }>; }> = [
-  {
-    slug: "rv",
-    name: "RVs & Motorhomes",
-    iconName: "rv-truck",
-    accentColor: "#00E89D",
-    sortOrder: 1,
-    subs: [
-      { slug: "class_a", name: "Class A Motorhome", icon: "rv-truck" },
-      { slug: "class_b", name: "Class B Camper Van", icon: "van-utility" },
-      { slug: "class_c", name: "Class C RV", icon: "truck" },
-      { slug: "truck_camper", name: "Truck Camper", icon: "truck-outline" },
-      { slug: "campervan", name: "Campervan", icon: "van-utility" },
-      { slug: "fifth_wheel", name: "Fifth Wheel", icon: "truck-trailer" },
-    ],
-  },
-  {
-    slug: "motor",
-    name: "Cars, Pickups & SUVs",
-    iconName: "car-side",
-    accentColor: "#EF4444",
-    sortOrder: 2,
-    subs: [
-      { slug: "car", name: "Car", icon: "car-side" },
-      { slug: "suv", name: "SUV", icon: "car-estate" },
-      { slug: "pickup", name: "Pickup Truck", icon: "car-pickup" },
-      { slug: "luxury", name: "Luxury", icon: "car-sports" },
-      { slug: "convertible", name: "Convertible", icon: "car-convertible" },
-    ],
-  },
-  {
-    slug: "boat",
-    name: "Boats & Yachts",
-    iconName: "ferry",
-    accentColor: "#38BDF8",
-    sortOrder: 3,
-    subs: [
-      { slug: "yacht", name: "Yacht", icon: "ferry" },
-      { slug: "sailboat", name: "Sailboat", icon: "sail-boat" },
-      { slug: "fishing", name: "Fishing Boat", icon: "fish" },
-      { slug: "pontoon", name: "Pontoon", icon: "ferry" },
-    ],
-  },
-  {
-    slug: "jet_ski",
-    name: "Jet Skis & PWC",
-    iconName: "jet-ski",
-    accentColor: "#06B6D4",
-    sortOrder: 4,
-    subs: [{ slug: "jet_ski", name: "Jet Ski" }, { slug: "wave_runner", name: "Wave Runner" }],
-  },
-  {
-    slug: "snowmobile",
-    name: "Snowmobiles",
-    iconName: "snowflake",
-    accentColor: "#A5F3FC",
-    sortOrder: 5,
-    subs: [{ slug: "trail", name: "Trail" }, { slug: "mountain", name: "Mountain" }, { slug: "utility", name: "Utility" }],
-  },
-  {
-    slug: "jeep",
-    name: "Jeeps & Off-Road",
-    iconName: "car-lifted-pickup",
-    accentColor: "#F97316",
-    sortOrder: 6,
-    subs: [{ slug: "jeep", name: "Jeep" }, { slug: "atv", name: "ATV" }, { slug: "utv", name: "UTV / Side-by-Side" }],
-  },
-  {
-    slug: "equipment",
-    name: "Equipment",
-    iconName: "excavator",
-    accentColor: "#FBBF24",
-    sortOrder: 7,
-    subs: [{ slug: "excavator", name: "Excavator" }, { slug: "skid_steer", name: "Skid Steer" }, { slug: "lift", name: "Lift" }],
-  },
-  {
-    slug: "trailer",
-    name: "Trailers",
-    iconName: "truck-trailer",
-    accentColor: "#8B5CF6",
-    sortOrder: 8,
-    subs: [{ slug: "utility", name: "Utility Trailer" }, { slug: "enclosed", name: "Enclosed Trailer" }, { slug: "boat_trailer", name: "Boat Trailer" }],
-  },
+  { slug: "rv", name: "RVs & Motorhomes", iconName: "rv-truck", accentColor: "#00E89D", sortOrder: 1, subs: [
+    { slug: "class_a", name: "Class A Motorhome", icon: "rv-truck" },
+    { slug: "class_b", name: "Class B Camper Van", icon: "van-utility" },
+    { slug: "class_c", name: "Class C RV", icon: "truck" },
+    { slug: "truck_camper", name: "Truck Camper", icon: "truck-outline" },
+    { slug: "campervan", name: "Campervan", icon: "van-utility" },
+    { slug: "fifth_wheel", name: "Fifth Wheel", icon: "truck-trailer" },
+  ]},
+  { slug: "motor", name: "Cars, Pickups & SUVs", iconName: "car-side", accentColor: "#EF4444", sortOrder: 2, subs: [
+    { slug: "car", name: "Car", icon: "car-side" },
+    { slug: "suv", name: "SUV", icon: "car-estate" },
+    { slug: "pickup", name: "Pickup Truck", icon: "car-pickup" },
+    { slug: "luxury", name: "Luxury", icon: "car-sports" },
+    { slug: "convertible", name: "Convertible", icon: "car-convertible" },
+  ]},
+  { slug: "boat", name: "Boats & Yachts", iconName: "ferry", accentColor: "#38BDF8", sortOrder: 3, subs: [
+    { slug: "yacht", name: "Yacht", icon: "ferry" },
+    { slug: "sailboat", name: "Sailboat", icon: "sail-boat" },
+    { slug: "fishing", name: "Fishing Boat", icon: "fish" },
+    { slug: "pontoon", name: "Pontoon", icon: "ferry" },
+  ]},
+  { slug: "jet_ski", name: "Jet Skis & PWC", iconName: "jet-ski", accentColor: "#06B6D4", sortOrder: 4, subs: [
+    { slug: "jet_ski", name: "Jet Ski" }, { slug: "wave_runner", name: "Wave Runner" },
+  ]},
+  { slug: "snowmobile", name: "Snowmobiles", iconName: "snowflake", accentColor: "#A5F3FC", sortOrder: 5, subs: [
+    { slug: "trail", name: "Trail" }, { slug: "mountain", name: "Mountain" }, { slug: "utility", name: "Utility" },
+  ]},
+  { slug: "jeep", name: "Jeeps & Off-Road", iconName: "car-lifted-pickup", accentColor: "#F97316", sortOrder: 6, subs: [
+    { slug: "jeep", name: "Jeep" }, { slug: "atv", name: "ATV" }, { slug: "utv", name: "UTV / Side-by-Side" },
+  ]},
+  { slug: "equipment", name: "Equipment", iconName: "excavator", accentColor: "#FBBF24", sortOrder: 7, subs: [
+    { slug: "excavator", name: "Excavator" }, { slug: "skid_steer", name: "Skid Steer" }, { slug: "lift", name: "Lift" },
+  ]},
+  { slug: "trailer", name: "Trailers", iconName: "truck-trailer", accentColor: "#8B5CF6", sortOrder: 8, subs: [
+    { slug: "utility", name: "Utility Trailer" }, { slug: "enclosed", name: "Enclosed Trailer" }, { slug: "boat_trailer", name: "Boat Trailer" },
+  ]},
 ];
 
-/* -------------------------- ALASKA FLEET --------------------------------- */
+/* -------------------------- ALASKA FLEET (cents) ------------------------- */
 
+// All money values are integer cents.
 const ALASKA_FLEET = [
   {
-    title: "Denali Explorer",
-    subSlug: "class_a",
+    title: "Denali Explorer", subSlug: "class_a",
     year: 2024, make: "Thor", model: "Palazzo 37.5",
     length: "38 ft", sleeps: 6, fuelType: "Diesel", transmission: "Automatic",
-    pricePerDay: 249, mileageIncluded: 100, extraMileRate: 0.35,
+    pricePerDayCents: 24900, mileageIncluded: 100, extraMileRateCents: 35,
     amenities: ["Full Kitchen", "King Bed", "Washer/Dryer", "50A Power", "Generator", "Backup Camera", "Leveling Jacks", "Heated Tanks"],
     specs: [
       { label: "Length", value: "38 ft", icon: "resize-outline" },
@@ -192,11 +152,10 @@ const ALASKA_FLEET = [
     iconName: "rv-truck", accentColor: "#00E89D", isFeatured: true,
   },
   {
-    title: "Glacier Cruiser",
-    subSlug: "class_c",
+    title: "Glacier Cruiser", subSlug: "class_c",
     year: 2024, make: "Winnebago", model: "View 24D",
     length: "25 ft", sleeps: 4, fuelType: "Gas", transmission: "Automatic",
-    pricePerDay: 199, mileageIncluded: 100, extraMileRate: 0.30,
+    pricePerDayCents: 19900, mileageIncluded: 100, extraMileRateCents: 30,
     amenities: ["Kitchenette", "Queen Bed", "Overhead Bunk", "30A Power", "Generator", "Awning", "Heated Tanks", "Bluetooth Stereo"],
     specs: [
       { label: "Length", value: "25 ft", icon: "resize-outline" },
@@ -207,11 +166,10 @@ const ALASKA_FLEET = [
     iconName: "truck", accentColor: "#38BDF8", isFeatured: true,
   },
   {
-    title: "Tundra Scout",
-    subSlug: "truck_camper",
+    title: "Tundra Scout", subSlug: "truck_camper",
     year: 2024, make: "Lance", model: "1172",
     length: "11 ft", sleeps: 2, fuelType: "Gas", transmission: "Automatic",
-    pricePerDay: 169, mileageIncluded: 150, extraMileRate: 0.25,
+    pricePerDayCents: 16900, mileageIncluded: 150, extraMileRateCents: 25,
     amenities: ["Compact Kitchen", "Queen Bed", "Furnace", "Solar Panel", "Awning", "Outdoor Shower", "4WD Truck", "Bear Spray Kit"],
     specs: [
       { label: "Length", value: "11 ft", icon: "resize-outline" },
@@ -222,11 +180,10 @@ const ALASKA_FLEET = [
     iconName: "truck-outline", accentColor: "#8B5CF6", isFeatured: false,
   },
   {
-    title: "Aurora Van",
-    subSlug: "campervan",
+    title: "Aurora Van", subSlug: "campervan",
     year: 2024, make: "Storyteller", model: "Mode LT",
     length: "19 ft", sleeps: 2, fuelType: "Gas", transmission: "Automatic",
-    pricePerDay: 149, mileageIncluded: 150, extraMileRate: 0.20,
+    pricePerDayCents: 14900, mileageIncluded: 150, extraMileRateCents: 20,
     amenities: ["Mini Kitchen", "Convertible Bed", "Roof Fan", "Solar Panel", "USB Ports", "Swivel Seats", "Pop-top Roof", "Camp Chairs"],
     specs: [
       { label: "Length", value: "19 ft", icon: "resize-outline" },
@@ -238,16 +195,47 @@ const ALASKA_FLEET = [
   },
 ];
 
+/* ----------------------- EMAIL TEMPLATES --------------------------------- */
+
+const EMAIL_TEMPLATES: Array<{
+  slug: string;
+  name: string;
+  subject: string;
+  bodyHtml: string;
+  variables: string[];
+}> = [
+  { slug: "account_verify", name: "Verify your PickRV account", subject: "Verify your email — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>Click <a href=\"{{verifyUrl}}\">here</a> to verify your PickRV account.</p>", variables: ["firstName", "verifyUrl"] },
+  { slug: "booking_pending", name: "Booking received (pending)", subject: "We received your booking — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>Your booking <strong>{{confirmationCode}}</strong> for {{listingTitle}} is being processed.</p>", variables: ["firstName", "confirmationCode", "listingTitle"] },
+  { slug: "booking_confirmed", name: "Booking confirmed", subject: "Your trip is confirmed — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>Your booking <strong>{{confirmationCode}}</strong> is confirmed for {{startDate}} — {{endDate}}.</p>", variables: ["firstName", "confirmationCode", "startDate", "endDate"] },
+  { slug: "payment_receipt", name: "Payment receipt", subject: "Receipt for booking {{confirmationCode}}", bodyHtml: "<p>Hi {{firstName}},</p><p>We charged {{totalFormatted}} for your booking. Your receipt: <a href=\"{{receiptUrl}}\">view</a>.</p>", variables: ["firstName", "confirmationCode", "totalFormatted", "receiptUrl"] },
+  { slug: "trip_starts_tomorrow", name: "Trip starts tomorrow", subject: "Your PickRV trip starts tomorrow", bodyHtml: "<p>Hi {{firstName}},</p><p>Your trip in {{listingTitle}} starts tomorrow. Pickup: {{pickupLocation}}.</p>", variables: ["firstName", "listingTitle", "pickupLocation"] },
+  { slug: "trip_completed_review_request", name: "Review request after trip", subject: "How was your PickRV trip?", bodyHtml: "<p>Hi {{firstName}},</p><p>Tell us how {{listingTitle}} treated you: <a href=\"{{reviewUrl}}\">leave a review</a>.</p>", variables: ["firstName", "listingTitle", "reviewUrl"] },
+  { slug: "vendor_application_received", name: "Vendor application received", subject: "We received your vendor application — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>Your vendor application is in review. We'll be in touch within 2 business days.</p>", variables: ["firstName"] },
+  { slug: "vendor_approved", name: "Vendor approved", subject: "Welcome to PickRV — you're approved!", bodyHtml: "<p>Hi {{firstName}},</p><p>Your vendor account is approved. List your first vehicle: <a href=\"{{dashboardUrl}}\">go to dashboard</a>.</p>", variables: ["firstName", "dashboardUrl"] },
+];
+
 /* ----------------------------- SEED -------------------------------------- */
 
 async function main() {
   console.log("[seed] starting…");
 
-  // Ensure pgcrypto extension for gen_random_uuid()
+  // Production safety: refuse to seed default credentials in prod
+  const isProd = process.env.NODE_ENV === "production";
+  const adminEmailEnv = process.env.PICKRV_SUPERADMIN_EMAIL;
+  const adminPasswordEnv = process.env.PICKRV_SUPERADMIN_PASSWORD;
+  if (isProd && (!adminEmailEnv || !adminPasswordEnv)) {
+    throw new Error(
+      "[seed] Refusing to seed default super-admin credentials in production. " +
+        "Set PICKRV_SUPERADMIN_EMAIL and PICKRV_SUPERADMIN_PASSWORD env vars first.",
+    );
+  }
+  const adminEmail = (adminEmailEnv ?? "admin@pickrv.com").toLowerCase();
+  const adminPassword = adminPasswordEnv ?? "ChangeMe!2026";
+
+  // Ensure pgcrypto extension
   await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
 
   // ----- States
-  let inserted = 0;
   for (const s of STATES) {
     const slug = s.name.toLowerCase().replace(/\s+/g, "-");
     await db
@@ -263,9 +251,8 @@ async function main() {
         isActive: true,
       })
       .onConflictDoNothing({ target: states.code });
-    inserted++;
   }
-  console.log(`[seed] states: upserted ${inserted}`);
+  console.log(`[seed] states: upserted ${STATES.length}`);
 
   // ----- Categories + subcategories
   const catIdsBySlug = new Map<string, string>();
@@ -280,54 +267,29 @@ async function main() {
       id = existing[0].id;
       await db
         .update(vehicleCategories)
-        .set({
-          name: c.name,
-          iconName: c.iconName,
-          accentColor: c.accentColor,
-          sortOrder: c.sortOrder,
-          isActive: true,
-        })
+        .set({ name: c.name, iconName: c.iconName, accentColor: c.accentColor, sortOrder: c.sortOrder, isActive: true })
         .where(eq(vehicleCategories.id, id));
     } else {
       const [row] = await db
         .insert(vehicleCategories)
-        .values({
-          slug: c.slug,
-          name: c.name,
-          iconName: c.iconName,
-          accentColor: c.accentColor,
-          sortOrder: c.sortOrder,
-        })
+        .values({ slug: c.slug, name: c.name, iconName: c.iconName, accentColor: c.accentColor, sortOrder: c.sortOrder })
         .returning();
       id = row.id;
     }
     catIdsBySlug.set(c.slug, id);
 
-    // Subcategories
     for (let i = 0; i < c.subs.length; i++) {
       const sub = c.subs[i];
       await db
         .insert(vehicleSubcategories)
-        .values({
-          categoryId: id,
-          slug: sub.slug,
-          name: sub.name,
-          iconName: sub.icon ?? null,
-          sortOrder: i,
-        })
+        .values({ categoryId: id, slug: sub.slug, name: sub.name, iconName: sub.icon ?? null, sortOrder: i })
         .onConflictDoNothing();
     }
   }
   console.log(`[seed] categories: ${catIdsBySlug.size}`);
 
-  // ----- Super-admin user (default credentials only on first seed)
-  const adminEmail = (process.env.PICKRV_SUPERADMIN_EMAIL ?? "admin@pickrv.com").toLowerCase();
-  const adminPassword = process.env.PICKRV_SUPERADMIN_PASSWORD ?? "ChangeMe!2026";
-  const existingAdmin = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, adminEmail))
-    .limit(1);
+  // ----- Super-admin user
+  const existingAdmin = await db.select().from(users).where(eq(users.email, adminEmail)).limit(1);
   if (existingAdmin.length === 0) {
     const hash = await bcrypt.hash(adminPassword, 10);
     await db.insert(users).values({
@@ -337,21 +299,25 @@ async function main() {
       fullName: "PickRV Super Admin",
       onboardingCompleted: true,
     });
-    console.log(`[seed] superadmin: created ${adminEmail} (default password: ${adminPassword} — CHANGE IT)`);
+    console.log(`[seed] superadmin: created ${adminEmail}`);
   } else {
     console.log(`[seed] superadmin: already exists (${adminEmail})`);
   }
 
-  // ----- System vendor: PickRV Alaska Fleet (legacy fleet host)
+  // ----- System vendor: PickRV Alaska Fleet
   const sysVendorEmail = "fleet+ak@pickrv.com";
+  const sysVendorPassword =
+    process.env.PICKRV_SYSTEM_VENDOR_PASSWORD ??
+    (isProd
+      ? (() => {
+          throw new Error("[seed] PICKRV_SYSTEM_VENDOR_PASSWORD required in production");
+        })()
+      : "SystemVendor!2026");
+
   let sysVendorUserId: string;
-  const existingSysUser = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, sysVendorEmail))
-    .limit(1);
+  const existingSysUser = await db.select().from(users).where(eq(users.email, sysVendorEmail)).limit(1);
   if (existingSysUser.length === 0) {
-    const hash = await bcrypt.hash("SystemVendor!2026", 10);
+    const hash = await bcrypt.hash(sysVendorPassword, 10);
     const [row] = await db
       .insert(users)
       .values({
@@ -368,11 +334,7 @@ async function main() {
   }
 
   let sysVendorId: string;
-  const existingVendor = await db
-    .select()
-    .from(vendors)
-    .where(eq(vendors.userId, sysVendorUserId))
-    .limit(1);
+  const existingVendor = await db.select().from(vendors).where(eq(vendors.userId, sysVendorUserId)).limit(1);
   if (existingVendor.length === 0) {
     const [row] = await db
       .insert(vendors)
@@ -396,15 +358,11 @@ async function main() {
   }
   console.log(`[seed] system vendor (AK): ${sysVendorId}`);
 
-  // ----- Alaska RV listings
+  // ----- Alaska RV listings (cents)
   const rvCategoryId = catIdsBySlug.get("rv")!;
-  const subRows = await db
-    .select()
-    .from(vehicleSubcategories)
-    .where(eq(vehicleSubcategories.categoryId, rvCategoryId));
+  const subRows = await db.select().from(vehicleSubcategories).where(eq(vehicleSubcategories.categoryId, rvCategoryId));
   const subBySlug = new Map(subRows.map((r) => [r.slug, r.id]));
 
-  let listingCount = 0;
   for (const v of ALASKA_FLEET) {
     const slug = v.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     await db
@@ -424,9 +382,9 @@ async function main() {
         sleeps: v.sleeps,
         fuelType: v.fuelType,
         transmission: v.transmission,
-        pricePerDay: String(v.pricePerDay),
+        pricePerDay: v.pricePerDayCents,
         mileageIncluded: v.mileageIncluded,
-        extraMileRate: String(v.extraMileRate),
+        extraMileRate: v.extraMileRateCents,
         pickupCity: "Anchorage, AK",
         amenities: v.amenities,
         specs: v.specs,
@@ -436,14 +394,30 @@ async function main() {
         isFeatured: v.isFeatured,
       })
       .onConflictDoNothing({ target: [listings.vendorId, listings.slug] });
-    listingCount++;
   }
-  console.log(`[seed] AK listings: ${listingCount}`);
+  console.log(`[seed] AK listings: ${ALASKA_FLEET.length}`);
 
-  // Update state listings counter
   await db.execute(
     sql`UPDATE states SET listings_count = (SELECT count(*)::int FROM listings WHERE state_code = states.code AND status = 'active')`,
   );
+
+  // ----- Email templates
+  for (const t of EMAIL_TEMPLATES) {
+    await db
+      .insert(emailTemplates)
+      .values({
+        slug: t.slug,
+        name: t.name,
+        subject: t.subject,
+        bodyHtml: t.bodyHtml,
+        variables: t.variables,
+        locale: "en-US",
+        version: 1,
+        isActive: true,
+      })
+      .onConflictDoNothing({ target: emailTemplates.slug });
+  }
+  console.log(`[seed] email templates: upserted ${EMAIL_TEMPLATES.length}`);
 
   console.log("[seed] done");
 }

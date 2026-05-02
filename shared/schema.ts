@@ -13,7 +13,7 @@ import {
   index,
   primaryKey,
 } from "drizzle-orm/pg-core";
-import { createInsertSchema, createSelectSchema } from "drizzle-zod";
+import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /* ============================================================================
@@ -76,6 +76,14 @@ export const payoutStatusEnum = pgEnum("payout_status", [
   "failed",
 ]);
 
+export const invoiceStatusEnum = pgEnum("invoice_status", [
+  "draft",
+  "issued",
+  "paid",
+  "void",
+  "refunded",
+]);
+
 /* ============================================================================
  * USERS & AUTH
  * ========================================================================== */
@@ -118,10 +126,10 @@ export const sessions = pgTable("sessions", {
 export const states = pgTable(
   "states",
   {
-    code: varchar("code", { length: 2 }).primaryKey(), // "AK"
-    name: text("name").notNull(), // "Alaska"
-    slug: text("slug").notNull().unique(), // "alaska"
-    region: text("region").notNull(), // "West", "South", etc
+    code: varchar("code", { length: 2 }).primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    region: text("region").notNull(),
     accentColor: text("accent_color").notNull().default("#00E89D"),
     secondaryColor: text("secondary_color").notNull().default("#8B5CF6"),
     tagline: text("tagline"),
@@ -144,10 +152,10 @@ export const vehicleCategories = pgTable(
   "vehicle_categories",
   {
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-    slug: text("slug").notNull().unique(), // rv, boat, motor, equipment, snowmobile, jeep, jet_ski, trailer
+    slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
     description: text("description"),
-    iconName: text("icon_name").notNull(), // material community icon
+    iconName: text("icon_name").notNull(),
     accentColor: text("accent_color").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
@@ -157,7 +165,6 @@ export const vehicleCategories = pgTable(
   }),
 );
 
-// Subcategories (e.g. RV: class_a, class_c, truck_camper, campervan; Motor: car, pickup, suv)
 export const vehicleSubcategories = pgTable(
   "vehicle_subcategories",
   {
@@ -190,7 +197,7 @@ export const vendors = pgTable(
     businessName: text("business_name").notNull(),
     slug: text("slug").notNull().unique(),
     legalName: text("legal_name"),
-    businessType: text("business_type"), // sole_prop, llc, corp
+    businessType: text("business_type"),
     description: text("description"),
     logoUrl: text("logo_url"),
     coverImageUrl: text("cover_image_url"),
@@ -225,7 +232,7 @@ export const vendorKyc = pgTable("vendor_kyc", {
     .references(() => vendors.id, { onDelete: "cascade" })
     .unique(),
   status: kycStatusEnum("status").notNull().default("not_started"),
-  stripeAccountId: text("stripe_account_id"), // populated in Task #2
+  stripeAccountId: text("stripe_account_id"),
   stripeOnboardingUrl: text("stripe_onboarding_url"),
   stripeChargesEnabled: boolean("stripe_charges_enabled").notNull().default(false),
   stripePayoutsEnabled: boolean("stripe_payouts_enabled").notNull().default(false),
@@ -240,7 +247,7 @@ export const vendorKyc = pgTable("vendor_kyc", {
 });
 
 /* ============================================================================
- * LISTINGS
+ * LISTINGS — money fields stored as INTEGER CENTS (USD)
  * ========================================================================== */
 
 export const listings = pgTable(
@@ -268,13 +275,14 @@ export const listings = pgTable(
     seats: integer("seats"),
     fuelType: text("fuel_type"),
     transmission: text("transmission"),
-    pricePerDay: numeric("price_per_day", { precision: 10, scale: 2 }).notNull(),
-    pricePerWeek: numeric("price_per_week", { precision: 10, scale: 2 }),
-    pricePerMonth: numeric("price_per_month", { precision: 10, scale: 2 }),
-    securityDeposit: numeric("security_deposit", { precision: 10, scale: 2 }),
-    cleaningFee: numeric("cleaning_fee", { precision: 10, scale: 2 }),
+    // All money fields are integer cents (USD)
+    pricePerDay: integer("price_per_day_cents").notNull(),
+    pricePerWeek: integer("price_per_week_cents"),
+    pricePerMonth: integer("price_per_month_cents"),
+    securityDeposit: integer("security_deposit_cents"),
+    cleaningFee: integer("cleaning_fee_cents"),
     mileageIncluded: integer("mileage_included"),
-    extraMileRate: numeric("extra_mile_rate", { precision: 10, scale: 2 }),
+    extraMileRate: integer("extra_mile_rate_cents"),
     minRentalDays: integer("min_rental_days").notNull().default(1),
     maxRentalDays: integer("max_rental_days"),
     pickupCity: text("pickup_city"),
@@ -314,7 +322,7 @@ export const listingMedia = pgTable(
       .notNull()
       .references(() => listings.id, { onDelete: "cascade" }),
     url: text("url").notNull(),
-    type: text("type").notNull().default("image"), // image | video
+    type: text("type").notNull().default("image"),
     sortOrder: integer("sort_order").notNull().default(0),
     isCover: boolean("is_cover").notNull().default(false),
     altText: text("alt_text"),
@@ -334,7 +342,7 @@ export const availability = pgTable(
       .references(() => listings.id, { onDelete: "cascade" }),
     startDate: timestamp("start_date").notNull(),
     endDate: timestamp("end_date").notNull(),
-    isBlocked: boolean("is_blocked").notNull().default(false), // true = unavailable
+    isBlocked: boolean("is_blocked").notNull().default(false),
     note: text("note"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
@@ -348,7 +356,7 @@ export const availability = pgTable(
 );
 
 /* ============================================================================
- * BOOKINGS, PAYMENTS, PAYOUTS
+ * BOOKINGS, PAYMENTS, PAYOUTS — all money fields are integer cents
  * ========================================================================== */
 
 export const bookings = pgTable(
@@ -369,16 +377,16 @@ export const bookings = pgTable(
     endDate: timestamp("end_date").notNull(),
     pickupLocation: text("pickup_location"),
     dropoffLocation: text("dropoff_location"),
-    pricePerDay: numeric("price_per_day", { precision: 10, scale: 2 }).notNull(),
+    pricePerDay: integer("price_per_day_cents").notNull(),
     daysCount: integer("days_count").notNull(),
-    subtotal: numeric("subtotal", { precision: 10, scale: 2 }).notNull(),
-    cleaningFee: numeric("cleaning_fee", { precision: 10, scale: 2 }).default("0"),
-    securityDeposit: numeric("security_deposit", { precision: 10, scale: 2 }).default("0"),
-    serviceFee: numeric("service_fee", { precision: 10, scale: 2 }).default("0"),
-    taxes: numeric("taxes", { precision: 10, scale: 2 }).default("0"),
-    totalPrice: numeric("total_price", { precision: 10, scale: 2 }).notNull(),
-    platformFee: numeric("platform_fee", { precision: 10, scale: 2 }).default("0"),
-    vendorPayout: numeric("vendor_payout", { precision: 10, scale: 2 }).default("0"),
+    subtotal: integer("subtotal_cents").notNull(),
+    cleaningFee: integer("cleaning_fee_cents").notNull().default(0),
+    securityDeposit: integer("security_deposit_cents").notNull().default(0),
+    serviceFee: integer("service_fee_cents").notNull().default(0),
+    taxes: integer("taxes_cents").notNull().default(0),
+    totalPrice: integer("total_price_cents").notNull(),
+    platformFee: integer("platform_fee_cents").notNull().default(0),
+    vendorPayout: integer("vendor_payout_cents").notNull().default(0),
     route: text("route"),
     notes: text("notes"),
     cancelledAt: timestamp("cancelled_at"),
@@ -405,14 +413,14 @@ export const payments = pgTable(
       .references(() => bookings.id, { onDelete: "cascade" }),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripeChargeId: text("stripe_charge_id"),
-    amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+    amount: integer("amount_cents").notNull(),
     currency: varchar("currency", { length: 3 }).notNull().default("USD"),
     status: paymentStatusEnum("status").notNull().default("pending"),
     paymentMethod: text("payment_method"),
     last4: varchar("last4", { length: 4 }),
     receiptUrl: text("receipt_url"),
     failureReason: text("failure_reason"),
-    refundedAmount: numeric("refunded_amount", { precision: 10, scale: 2 }).default("0"),
+    refundedAmount: integer("refunded_amount_cents").notNull().default(0),
     paidAt: timestamp("paid_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
@@ -432,7 +440,7 @@ export const payouts = pgTable(
     bookingId: varchar("booking_id").references(() => bookings.id),
     stripeTransferId: text("stripe_transfer_id"),
     stripePayoutId: text("stripe_payout_id"),
-    amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+    amount: integer("amount_cents").notNull(),
     currency: varchar("currency", { length: 3 }).notNull().default("USD"),
     status: payoutStatusEnum("status").notNull().default("pending"),
     arrivalDate: timestamp("arrival_date"),
@@ -442,6 +450,75 @@ export const payouts = pgTable(
   (t) => ({
     vendorIdx: index("payouts_vendor_idx").on(t.vendorId),
     statusIdx: index("payouts_status_idx").on(t.status),
+  }),
+);
+
+/* ============================================================================
+ * INVOICES — printable receipts attached to bookings
+ * ========================================================================== */
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    bookingId: varchar("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" })
+      .unique(),
+    customerId: varchar("customer_id")
+      .notNull()
+      .references(() => users.id),
+    vendorId: varchar("vendor_id")
+      .notNull()
+      .references(() => vendors.id),
+    invoiceNumber: varchar("invoice_number", { length: 32 }).notNull().unique(),
+    status: invoiceStatusEnum("status").notNull().default("draft"),
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    subtotal: integer("subtotal_cents").notNull(),
+    taxes: integer("taxes_cents").notNull().default(0),
+    fees: integer("fees_cents").notNull().default(0),
+    total: integer("total_cents").notNull(),
+    lineItems: jsonb("line_items")
+      .$type<Array<{ label: string; quantity: number; unitCents: number; totalCents: number }>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    pdfUrl: text("pdf_url"),
+    issuedAt: timestamp("issued_at"),
+    dueAt: timestamp("due_at"),
+    paidAt: timestamp("paid_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    customerIdx: index("invoices_customer_idx").on(t.customerId),
+    vendorIdx: index("invoices_vendor_idx").on(t.vendorId),
+    statusIdx: index("invoices_status_idx").on(t.status),
+  }),
+);
+
+/* ============================================================================
+ * EMAIL TEMPLATES — versioned transactional email templates
+ * ========================================================================== */
+
+export const emailTemplates = pgTable(
+  "email_templates",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    slug: varchar("slug", { length: 64 }).notNull().unique(),
+    name: text("name").notNull(),
+    subject: text("subject").notNull(),
+    bodyHtml: text("body_html").notNull(),
+    bodyText: text("body_text"),
+    variables: jsonb("variables").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    locale: varchar("locale", { length: 8 }).notNull().default("en-US"),
+    version: integer("version").notNull().default(1),
+    isActive: boolean("is_active").notNull().default(true),
+    updatedBy: varchar("updated_by").references(() => users.id),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    slugIdx: uniqueIndex("email_templates_slug_idx").on(t.slug),
   }),
 );
 
@@ -466,7 +543,7 @@ export const reviews = pgTable(
     customerId: varchar("customer_id")
       .notNull()
       .references(() => users.id),
-    rating: integer("rating").notNull(), // 1-5
+    rating: integer("rating").notNull(),
     title: text("title"),
     body: text("body"),
     vendorReply: text("vendor_reply"),
@@ -552,6 +629,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   bookings: many(bookings),
   reviews: many(reviews),
   favorites: many(favorites),
+  invoices: many(invoices),
 }));
 
 export const vendorsRelations = relations(vendors, ({ one, many }) => ({
@@ -562,6 +640,7 @@ export const vendorsRelations = relations(vendors, ({ one, many }) => ({
   bookings: many(bookings),
   payouts: many(payouts),
   reviews: many(reviews),
+  invoices: many(invoices),
 }));
 
 export const listingsRelations = relations(listings, ({ one, many }) => ({
@@ -587,6 +666,13 @@ export const bookingsRelations = relations(bookings, ({ one, many }) => ({
   listing: one(listings, { fields: [bookings.listingId], references: [listings.id] }),
   payments: many(payments),
   review: one(reviews, { fields: [bookings.id], references: [reviews.bookingId] }),
+  invoice: one(invoices, { fields: [bookings.id], references: [invoices.bookingId] }),
+}));
+
+export const invoicesRelations = relations(invoices, ({ one }) => ({
+  booking: one(bookings, { fields: [invoices.bookingId], references: [bookings.id] }),
+  customer: one(users, { fields: [invoices.customerId], references: [users.id] }),
+  vendor: one(vendors, { fields: [invoices.vendorId], references: [vendors.id] }),
 }));
 
 /* ============================================================================
@@ -633,6 +719,25 @@ export const insertListingSchema = createInsertSchema(listings).omit({
   viewCount: true,
 });
 
+export const insertBookingSchema = createInsertSchema(bookings).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  confirmationCode: true,
+});
+
+export const insertInvoiceSchema = createInsertSchema(invoices).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertStateSchema = createInsertSchema(states);
 export const insertCategorySchema = createInsertSchema(vehicleCategories);
 export const insertSubcategorySchema = createInsertSchema(vehicleSubcategories);
@@ -665,9 +770,14 @@ export type InsertBooking = typeof bookings.$inferInsert;
 export type Payment = typeof payments.$inferSelect;
 export type Payout = typeof payouts.$inferSelect;
 export type Review = typeof reviews.$inferSelect;
+export type Invoice = typeof invoices.$inferSelect;
+export type InsertInvoice = typeof invoices.$inferInsert;
+export type EmailTemplate = typeof emailTemplates.$inferSelect;
+export type InsertEmailTemplate = typeof emailTemplates.$inferInsert;
 
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type BookingStatus = (typeof bookingStatusEnum.enumValues)[number];
 export type ListingStatus = (typeof listingStatusEnum.enumValues)[number];
+export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
 
 export type PublicUser = Omit<User, "passwordHash">;

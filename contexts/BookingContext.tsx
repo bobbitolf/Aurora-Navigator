@@ -1,126 +1,85 @@
-import { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef, ReactNode } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { Booking, ActivityItem, BookingStatus } from "@/lib/types";
-import { createDemoBooking, createDemoActivity } from "@/lib/data";
+import { createContext, useContext, useMemo, ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/query-client";
+import type { ActivityItem, BookingStatus } from "@/lib/types";
 import { useAuth } from "@/contexts/AuthContext";
 
+/**
+ * Marketplace booking served by the backend (/api/bookings/*).
+ * Money fields are integer cents.
+ */
+export interface ApiBooking {
+  id: string;
+  customerId: string;
+  vendorId: string;
+  listingId: string;
+  status: BookingStatus;
+  startDate: string;
+  endDate: string;
+  pickupLocation: string | null;
+  dropoffLocation: string | null;
+  pricePerDay: number;
+  daysCount: number;
+  subtotal: number;
+  cleaningFee: number;
+  securityDeposit: number;
+  serviceFee: number;
+  taxes: number;
+  totalPrice: number;
+  platformFee: number;
+  vendorPayout: number;
+  route: string | null;
+  notes: string | null;
+  confirmationCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface BookingContextValue {
-  activeBooking: Booking | null;
+  activeBooking: ApiBooking | null;
   activities: ActivityItem[];
   isLoading: boolean;
-  updateBookingStatus: (status: BookingStatus) => Promise<void>;
   refreshBookings: () => Promise<void>;
+  updateBookingStatus: (status: BookingStatus) => Promise<void>;
 }
 
 const BookingContext = createContext<BookingContextValue | null>(null);
 
-function bookingKey(userId: string) {
-  return `alaska_rv_booking:${userId}`;
-}
-
-function activityKey(userId: string) {
-  return `alaska_rv_activity:${userId}`;
-}
+const ACTIVE_BOOKING_STATUSES: BookingStatus[] = ["confirmed", "pickup", "on_road", "return"];
 
 export function BookingProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const [activeBooking, setActiveBooking] = useState<Booking | null>(null);
-  const [activities, setActivities] = useState<ActivityItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const userIdRef = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    userIdRef.current = user?.id;
-    if (user) {
-      loadBookingData(user.id);
-    } else {
-      setActiveBooking(null);
-      setActivities([]);
-      setIsLoading(false);
-    }
-  }, [user?.id]);
+  const bookingsQuery = useQuery<{ bookings: ApiBooking[] } | null>({
+    queryKey: ["/api/bookings/mine"],
+    enabled: !!user,
+  });
 
-  async function loadBookingData(userId: string) {
-    setIsLoading(true);
-    try {
-      const bKey = bookingKey(userId);
-      const aKey = activityKey(userId);
-      const [bookingRaw, activityRaw] = await Promise.all([
-        AsyncStorage.getItem(bKey),
-        AsyncStorage.getItem(aKey),
-      ]);
+  const activeBooking = useMemo<ApiBooking | null>(() => {
+    const list = bookingsQuery.data?.bookings ?? [];
+    const active = list.find((b) => ACTIVE_BOOKING_STATUSES.includes(b.status));
+    return active ?? null;
+  }, [bookingsQuery.data]);
 
-      if (bookingRaw) {
-        setActiveBooking(JSON.parse(bookingRaw));
-      } else {
-        const demo = createDemoBooking(userId);
-        await AsyncStorage.setItem(bKey, JSON.stringify(demo));
-        setActiveBooking(demo);
-      }
+  const refreshBookings = async () => {
+    await bookingsQuery.refetch();
+  };
 
-      if (activityRaw) {
-        setActivities(JSON.parse(activityRaw));
-      } else {
-        const demoAct = createDemoActivity();
-        await AsyncStorage.setItem(aKey, JSON.stringify(demoAct));
-        setActivities(demoAct);
-      }
-    } catch {
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  const updateBookingStatus = async (status: BookingStatus) => {
+    if (!activeBooking) return;
+    await apiRequest("PATCH", `/api/bookings/${activeBooking.id}/status`, { status });
+    await bookingsQuery.refetch();
+  };
 
-  const updateBookingStatus = useCallback(async (status: BookingStatus) => {
-    const userId = userIdRef.current;
-    if (!userId) return;
-
-    setActiveBooking((prev) => {
-      if (!prev) return prev;
-      const updated = { ...prev, status };
-      AsyncStorage.setItem(bookingKey(userId), JSON.stringify(updated));
-      return updated;
-    });
-
-    const statusLabels: Record<BookingStatus, string> = {
-      confirmed: "Booking Confirmed",
-      pickup: "Vehicle Pickup",
-      on_road: "On the Road",
-      return: "Returning Vehicle",
-      completed: "Trip Completed",
-    };
-    const newActivity: ActivityItem = {
-      id: Date.now().toString(),
-      type: "status_changed",
-      title: statusLabels[status],
-      description: `Status updated to ${statusLabels[status]}`,
-      timestamp: new Date().toISOString(),
-      icon: "swap-horizontal-outline",
-      color: "#00E89D",
-    };
-
-    setActivities((prev) => {
-      const updatedActivities = [newActivity, ...prev];
-      AsyncStorage.setItem(activityKey(userId), JSON.stringify(updatedActivities));
-      return updatedActivities;
-    });
-  }, []);
-
-  const refreshBookings = useCallback(async () => {
-    if (user) {
-      await loadBookingData(user.id);
-    }
-  }, [user?.id]);
-
-  const value = useMemo(
+  const value = useMemo<BookingContextValue>(
     () => ({
       activeBooking,
-      activities,
-      isLoading,
-      updateBookingStatus,
+      activities: [],
+      isLoading: bookingsQuery.isLoading,
       refreshBookings,
+      updateBookingStatus,
     }),
-    [activeBooking, activities, isLoading, updateBookingStatus, refreshBookings],
+    [activeBooking, bookingsQuery.isLoading],
   );
 
   return <BookingContext.Provider value={value}>{children}</BookingContext.Provider>;

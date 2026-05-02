@@ -1,12 +1,15 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "node:http";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, and, or, desc, sql as dsql } from "drizzle-orm";
 import { db } from "./db";
 import {
   registerUserSchema,
   loginSchema,
+  users,
   vendors,
+  bookings,
+  listings,
   type UserRole,
 } from "@shared/schema";
 import { storage, publicUser } from "./storage";
@@ -213,11 +216,217 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  /* ------------------------------ Users -------------------------------- */
+
+  const userListQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+    role: z.enum(["customer", "vendor", "admin", "superadmin"]).optional(),
+  });
+
+  // Admin / superadmin: list users (paginated by simple limit)
+  app.get(
+    "/api/users",
+    requireRole("admin", "superadmin"),
+    async (req: Request, res: Response) => {
+      try {
+        const { limit = 50, role } = userListQuerySchema.parse(req.query);
+        const conds = role ? [eq(users.role, role)] : [];
+        const rows = await db
+          .select()
+          .from(users)
+          .where(conds.length ? and(...conds) : undefined)
+          .orderBy(desc(users.createdAt))
+          .limit(limit);
+        res.json({ users: rows.map(publicUser) });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  // Admin / superadmin: get one user
+  app.get(
+    "/api/users/:id",
+    requireRole("admin", "superadmin"),
+    async (req: Request, res: Response) => {
+      try {
+        const u = await storage.getUserById(String(req.params.id));
+        if (!u) return res.status(404).json({ message: "User not found" });
+        res.json({ user: publicUser(u) });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  /* ----------------------------- Bookings ------------------------------ */
+
+  const createBookingSchema = z.object({
+    listingId: z.string().min(1),
+    startDate: z.string().datetime().or(z.string().min(8)),
+    endDate: z.string().datetime().or(z.string().min(8)),
+    pickupLocation: z.string().max(240).optional(),
+    dropoffLocation: z.string().max(240).optional(),
+    notes: z.string().max(2000).optional(),
+  });
+
+  // Customer's own bookings
+  app.get("/api/bookings/mine", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const rows = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.customerId, req.session.userId!))
+        .orderBy(desc(bookings.createdAt))
+        .limit(100);
+      res.json({ bookings: rows });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // Get single booking — customer (own), vendor (own), or admin
+  app.get("/api/bookings/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id);
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, id)).limit(1);
+      if (!row) return res.status(404).json({ message: "Booking not found" });
+      const role = req.session.role;
+      const isOwnerCustomer = row.customerId === req.session.userId;
+      const isAdmin = role === "admin" || role === "superadmin";
+      let isOwnerVendor = false;
+      if (role === "vendor") {
+        const v = await storage.getVendorByUserId(req.session.userId!);
+        isOwnerVendor = !!v && v.id === row.vendorId;
+      }
+      if (!isOwnerCustomer && !isOwnerVendor && !isAdmin) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      res.json({ booking: row });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // Create a pending booking (customer only)
+  app.post(
+    "/api/bookings",
+    requireRole("customer", "admin", "superadmin"),
+    async (req: Request, res: Response) => {
+      try {
+        const input = createBookingSchema.parse(req.body);
+        const start = new Date(input.startDate);
+        const end = new Date(input.endDate);
+        if (isNaN(+start) || isNaN(+end) || end <= start) {
+          return res.status(400).json({ message: "Invalid date range" });
+        }
+        const [listing] = await db
+          .select()
+          .from(listings)
+          .where(eq(listings.id, input.listingId))
+          .limit(1);
+        if (!listing || listing.status !== "active") {
+          return res.status(404).json({ message: "Listing not available" });
+        }
+
+        const days = Math.max(1, Math.ceil((+end - +start) / 86400000));
+        const subtotal = listing.pricePerDay * days;
+        const cleaningFee = listing.cleaningFee ?? 0;
+        const securityDeposit = listing.securityDeposit ?? 0;
+        // 12% service fee, 10% platform fee (placeholder until Stripe Connect task)
+        const serviceFee = Math.round(subtotal * 0.12);
+        const taxes = 0;
+        const totalPrice = subtotal + cleaningFee + serviceFee + taxes;
+        const platformFee = Math.round(totalPrice * 0.1);
+        const vendorPayout = totalPrice - platformFee;
+
+        const confirmationCode = `PR-${Date.now().toString(36).toUpperCase()}`;
+        const [created] = await db
+          .insert(bookings)
+          .values({
+            customerId: req.session.userId!,
+            vendorId: listing.vendorId,
+            listingId: listing.id,
+            status: "pending",
+            startDate: start,
+            endDate: end,
+            pickupLocation: input.pickupLocation ?? listing.pickupCity ?? null,
+            dropoffLocation: input.dropoffLocation ?? listing.pickupCity ?? null,
+            pricePerDay: listing.pricePerDay,
+            daysCount: days,
+            subtotal,
+            cleaningFee,
+            securityDeposit,
+            serviceFee,
+            taxes,
+            totalPrice,
+            platformFee,
+            vendorPayout,
+            notes: input.notes ?? null,
+            confirmationCode,
+          })
+          .returning();
+        res.status(201).json({ booking: created });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  // Update booking status — customer can cancel; vendor/admin can advance
+  const statusSchema = z.object({
+    status: z.enum([
+      "pending",
+      "confirmed",
+      "pickup",
+      "on_road",
+      "return",
+      "completed",
+      "cancelled",
+      "refunded",
+    ]),
+  });
+  app.patch("/api/bookings/:id/status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id);
+      const { status } = statusSchema.parse(req.body);
+      const [row] = await db.select().from(bookings).where(eq(bookings.id, id)).limit(1);
+      if (!row) return res.status(404).json({ message: "Booking not found" });
+      const role = req.session.role;
+      const isOwnerCustomer = row.customerId === req.session.userId;
+      const isAdmin = role === "admin" || role === "superadmin";
+      let isOwnerVendor = false;
+      if (role === "vendor") {
+        const v = await storage.getVendorByUserId(req.session.userId!);
+        isOwnerVendor = !!v && v.id === row.vendorId;
+      }
+      // Customers can only cancel their own
+      if (isOwnerCustomer && !isOwnerVendor && !isAdmin && status !== "cancelled") {
+        return res.status(403).json({ message: "Customers may only cancel their booking" });
+      }
+      if (!isOwnerCustomer && !isOwnerVendor && !isAdmin) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const [updated] = await db
+        .update(bookings)
+        .set({
+          status,
+          cancelledAt: status === "cancelled" ? new Date() : row.cancelledAt,
+          updatedAt: new Date(),
+        })
+        .where(eq(bookings.id, id))
+        .returning();
+      res.json({ booking: updated });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
   /* ------------------------ Health (debug) ----------------------------- */
 
   app.get("/api/health", async (_req, res) => {
     try {
-      const result = await db.execute<{ ok: number }>("select 1 as ok" as any);
+      const result = await db.execute<{ ok: number }>(dsql`select 1 as ok`);
       res.json({ ok: true, db: result.rows?.[0]?.ok === 1 });
     } catch (e) {
       res.status(500).json({ ok: false, error: (e as Error).message });
