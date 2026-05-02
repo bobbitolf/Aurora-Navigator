@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import { Spinner } from "@/components/ui";
 
@@ -16,12 +16,15 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // If the user is already signed in, redirect declaratively (no side-effects in render).
   if (user) {
     if (user.role === "admin" || user.role === "superadmin") {
-      navigate(next ?? "/admin", { replace: true });
-    } else if (user.role === "vendor") {
-      navigate(next ?? "/vendor", { replace: true });
+      return <Navigate to={next ?? "/admin"} replace />;
     }
+    if (user.role === "vendor") {
+      return <Navigate to={next ?? "/vendor"} replace />;
+    }
+    // customers fall through and see the form (with a friendly hint)
   }
 
   async function onSubmit(e: FormEvent) {

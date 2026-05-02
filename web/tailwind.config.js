@@ -1,38 +1,36 @@
+import {
+  AURORA_COLORS,
+  CATEGORY_COLORS,
+  FONTS,
+  SHADOWS,
+} from "../shared/design-tokens.js";
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        midnight: "#0B1120",
-        arcticNight: "#111B2E",
-        glacier: "#1E3A5F",
-        snow: "#F8FAFC",
-        frost: "#94A3B8",
-        ice: "#CBD5E1",
-        aurora: {
-          green: "#00E89D",
-          purple: "#8B5CF6",
-          blue: "#38BDF8",
-          pink: "#F472B6",
-        },
-        brand: "#00E89D",
-        brandDark: "#00B87E",
-        glass: "rgba(255,255,255,0.05)",
-        glassBorder: "rgba(255,255,255,0.10)",
+        midnight: AURORA_COLORS.midnight,
+        arcticNight: AURORA_COLORS.arcticNight,
+        glacier: AURORA_COLORS.glacier,
+        snow: AURORA_COLORS.snow,
+        frost: AURORA_COLORS.frost,
+        ice: AURORA_COLORS.ice,
+        aurora: AURORA_COLORS.aurora,
+        brand: AURORA_COLORS.brand,
+        brandDark: AURORA_COLORS.brandDark,
+        glass: AURORA_COLORS.glass,
+        glassBorder: AURORA_COLORS.glassBorder,
+        // Per-vehicle-category accents shared with mobile
+        category: CATEGORY_COLORS,
       },
       fontFamily: {
-        display: ["Outfit", "ui-sans-serif", "system-ui", "sans-serif"],
-        sans: [
-          "DM Sans",
-          "Inter",
-          "ui-sans-serif",
-          "system-ui",
-          "sans-serif",
-        ],
+        display: FONTS.display,
+        sans: FONTS.sans,
       },
       boxShadow: {
-        glow: "0 0 25px rgba(0, 232, 157, 0.25)",
+        glow: SHADOWS.glow,
       },
     },
   },
