@@ -62,7 +62,10 @@ export async function getStripeClient(): Promise<Stripe | null> {
   if (!secret) return null;
   cachedClient = new Stripe(secret, {
     // Pin a stable, well-supported API version. Update intentionally.
-    apiVersion: "2024-12-18.acacia" as Stripe.LatestApiVersion,
+    // Cast through `any` because the Stripe SDK's API-version literal type
+    // changes between minor releases — we don't want a type-only mismatch
+    // to block builds when bumping the SDK.
+    apiVersion: "2024-12-18.acacia" as unknown as Stripe.StripeConfig["apiVersion"],
     typescript: true,
     appInfo: { name: "PickRV Marketplace", version: "1.0.0", url: "https://pickrv.com" },
   });

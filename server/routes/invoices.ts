@@ -23,13 +23,17 @@ function handleError(res: Response, err: unknown) {
   return res.status(e.status ?? 500).json({ message: e.message ?? "Server error" });
 }
 
+type InvoiceAccessResult =
+  | { ok: true; invoice: typeof invoices.$inferSelect; error?: undefined }
+  | { ok: false; invoice?: undefined; error: { status: number; message: string } };
+
 async function loadInvoiceWithAccess(
   invoiceId: string,
   userId: string,
   role: string | undefined,
-) {
+): Promise<InvoiceAccessResult> {
   const [invoice] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
-  if (!invoice) return { error: { status: 404, message: "Invoice not found" } } as const;
+  if (!invoice) return { ok: false, error: { status: 404, message: "Invoice not found" } };
   const isAdmin = role === "admin" || role === "superadmin";
   const isCustomer = invoice.customerId === userId;
   let isVendor = false;
@@ -38,9 +42,9 @@ async function loadInvoiceWithAccess(
     isVendor = !!v && v.id === invoice.vendorId;
   }
   if (!isAdmin && !isCustomer && !isVendor) {
-    return { error: { status: 403, message: "Forbidden" } } as const;
+    return { ok: false, error: { status: 403, message: "Forbidden" } };
   }
-  return { invoice } as const;
+  return { ok: true, invoice };
 }
 
 export function registerInvoiceRoutes(app: Express) {
@@ -66,7 +70,7 @@ export function registerInvoiceRoutes(app: Express) {
         req.session.userId!,
         req.session.role,
       );
-      if ("error" in result) {
+      if (!result.ok) {
         return res.status(result.error.status).json({ message: result.error.message });
       }
       res.json({ invoice: result.invoice });
@@ -83,7 +87,7 @@ export function registerInvoiceRoutes(app: Express) {
         req.session.userId!,
         req.session.role,
       );
-      if ("error" in result) {
+      if (!result.ok) {
         return res.status(result.error.status).json({ message: result.error.message });
       }
       const invoice = result.invoice;
@@ -265,7 +269,7 @@ export function registerInvoiceRoutes(app: Express) {
           req.session.userId!,
           req.session.role,
         );
-        if ("error" in result) {
+        if (!result.ok) {
           return res.status(result.error.status).json({ message: result.error.message });
         }
         res.json({ invoice: result.invoice });

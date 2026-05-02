@@ -243,22 +243,17 @@ export async function generateCommissionStatementPDF(
       doc.text("AMOUNT", 470, y, { width: 75, align: "right" });
       y += 18;
 
+      // platformFeeCents = commissionPortion + serviceFeeCents (set in payments.ts)
+      const commissionPortion = Math.max(0, ctx.platformFeeCents - ctx.serviceFeeCents);
       const rows: { label: string; cents: number; emphasize?: boolean }[] = [
         { label: "Gross customer charge", cents: ctx.grossCents },
         {
           label: `PickRV platform commission (${(ctx.commissionBps / 100).toFixed(2)}% of subtotal)`,
-          cents: -1 * (ctx.grossCents - ctx.serviceFeeCents - ctx.netPayoutCents - ctx.serviceFeeCents > 0
-            ? ctx.platformFeeCents - ctx.serviceFeeCents
-            : ctx.platformFeeCents - ctx.serviceFeeCents),
+          cents: -commissionPortion,
         },
-        { label: "PickRV customer service fee (retained)", cents: -1 * ctx.serviceFeeCents },
+        { label: "PickRV customer service fee (retained)", cents: -ctx.serviceFeeCents },
         { label: "Net payout to vendor", cents: ctx.netPayoutCents, emphasize: true },
       ];
-      // Cleaner: recompute commission portion explicitly
-      rows[1] = {
-        label: `PickRV platform commission (${(ctx.commissionBps / 100).toFixed(2)}% of subtotal)`,
-        cents: -1 * (ctx.platformFeeCents - ctx.serviceFeeCents),
-      };
 
       for (const r of rows) {
         if (r.emphasize) {
