@@ -25,14 +25,17 @@ import { useAuth } from "@/contexts/AuthContext";
 import Colors from "@/constants/colors";
 
 type AuthMode = "signin" | "signup";
+type SignupRole = "customer" | "vendor";
 
 export default function AuthScreen() {
   const { signIn, signUp, continueAsGuest } = useAuth();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<AuthMode>("signup");
+  const [signupRole, setSignupRole] = useState<SignupRole>("customer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [businessName, setBusinessName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -47,15 +50,33 @@ export default function AuthScreen() {
       setError("Please enter your name");
       return;
     }
+    if (mode === "signup" && signupRole === "vendor" && !businessName.trim()) {
+      setError("Please enter your business name");
+      return;
+    }
     setIsLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       if (mode === "signup") {
-        await signUp(email.trim(), password, fullName.trim());
-        router.replace("/onboarding");
+        await signUp(
+          email.trim(),
+          password,
+          fullName.trim(),
+          signupRole,
+          signupRole === "vendor" ? businessName.trim() : undefined,
+        );
+        if (signupRole === "vendor") {
+          router.replace("/vendor-pending");
+        } else {
+          router.replace("/onboarding");
+        }
       } else {
-        await signIn(email.trim(), password);
-        router.replace("/(tabs)");
+        const result = await signIn(email.trim(), password);
+        if (result.role === "vendor") {
+          router.replace("/vendor-pending");
+        } else {
+          router.replace("/(tabs)");
+        }
       }
     } catch (err: any) {
       setError(err.message || "Something went wrong");
@@ -178,17 +199,62 @@ export default function AuthScreen() {
               </View>
 
               {mode === "signup" && (
-                <View style={styles.inputWrap}>
-                  <Ionicons name="person-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Full Name"
-                    placeholderTextColor={Colors.frost + "80"}
-                    value={fullName}
-                    onChangeText={setFullName}
-                    autoCapitalize="words"
-                  />
-                </View>
+                <>
+                  <View style={styles.roleSegment}>
+                    <Pressable
+                      onPress={() => { setSignupRole("customer"); setError(""); }}
+                      style={[styles.roleOption, signupRole === "customer" && styles.roleOptionActive]}
+                    >
+                      <Ionicons
+                        name="compass-outline"
+                        size={16}
+                        color={signupRole === "customer" ? Colors.auroraGreen : Colors.frost}
+                      />
+                      <Text style={[styles.roleText, signupRole === "customer" && styles.roleTextActive]}>
+                        I want to rent
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => { setSignupRole("vendor"); setError(""); }}
+                      style={[styles.roleOption, signupRole === "vendor" && styles.roleOptionActive]}
+                    >
+                      <Ionicons
+                        name="briefcase-outline"
+                        size={16}
+                        color={signupRole === "vendor" ? Colors.auroraBlue : Colors.frost}
+                      />
+                      <Text style={[styles.roleText, signupRole === "vendor" && styles.roleTextActive]}>
+                        I want to host
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.inputWrap}>
+                    <Ionicons name="person-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Full Name"
+                      placeholderTextColor={Colors.frost + "80"}
+                      value={fullName}
+                      onChangeText={setFullName}
+                      autoCapitalize="words"
+                    />
+                  </View>
+
+                  {signupRole === "vendor" && (
+                    <View style={styles.inputWrap}>
+                      <Ionicons name="briefcase-outline" size={18} color={Colors.frost} style={styles.inputIcon} />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Business Name"
+                        placeholderTextColor={Colors.frost + "80"}
+                        value={businessName}
+                        onChangeText={setBusinessName}
+                        autoCapitalize="words"
+                      />
+                    </View>
+                  )}
+                </>
               )}
 
               <View style={styles.inputWrap}>
@@ -250,7 +316,11 @@ export default function AuthScreen() {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <Text style={styles.submitText}>
-                      {mode === "signup" ? "Create Account" : "Sign In"}
+                      {mode === "signup"
+                        ? signupRole === "vendor"
+                          ? "Create Vendor Account"
+                          : "Create Account"
+                        : "Sign In"}
                     </Text>
                   )}
                 </LinearGradient>
@@ -366,6 +436,35 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 4,
     marginBottom: 4,
+  },
+  roleSegment: {
+    flexDirection: "row",
+    backgroundColor: Colors.midnight + "60",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    padding: 4,
+    gap: 4,
+  },
+  roleOption: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+  roleOptionActive: {
+    backgroundColor: Colors.glass,
+  },
+  roleText: {
+    fontFamily: "Outfit_500Medium",
+    fontSize: 13,
+    color: Colors.frost,
+  },
+  roleTextActive: {
+    color: Colors.snow,
   },
   tab: {
     flex: 1,

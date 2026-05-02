@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import { Spinner } from "@/components/ui";
 
@@ -121,6 +121,16 @@ export function LoginPage() {
               {submitting ? <Spinner size={16} /> : "Sign in"}
             </button>
           </form>
+
+          <div className="mt-5 border-t border-white/5 pt-4 text-center text-xs text-frost">
+            New to PickRV?{" "}
+            <Link
+              to="/register"
+              className="font-semibold text-aurora-green hover:underline"
+            >
+              Become a vendor →
+            </Link>
+          </div>
         </div>
 
         <p className="mt-4 text-center text-xs text-frost">

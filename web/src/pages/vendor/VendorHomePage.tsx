@@ -8,6 +8,7 @@ import {
   Spinner,
   StatCard,
 } from "@/components/ui";
+import { VendorOnboardingChecklist } from "@/components/VendorOnboardingChecklist";
 import type { VendorStats, Booking } from "@/lib/types";
 import { ArrowRight, ShieldCheck, ShieldAlert } from "lucide-react";
 
@@ -40,6 +41,8 @@ export function VendorHomePage() {
         title="Overview"
         subtitle="Your fleet, bookings, and payouts at a glance."
       />
+
+      <VendorOnboardingChecklist />
 
       {s?.kyc && s.kyc.status !== "verified" ? (
         <div className="glass-card-strong mb-6 flex items-start gap-3 border-amber-500/30 p-4">

@@ -27,8 +27,14 @@ interface AuthContextValue {
   isLoading: boolean;
   isOnboardingComplete: boolean;
   isGuest: boolean;
-  signUp: (email: string, password: string, fullName: string, role?: "customer" | "vendor") => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (
+    email: string,
+    password: string,
+    fullName: string,
+    role?: "customer" | "vendor",
+    businessName?: string,
+  ) => Promise<AuthUser>;
+  signIn: (email: string, password: string) => Promise<AuthUser>;
   signOut: () => Promise<void>;
   continueAsGuest: () => Promise<void>;
   completeOnboarding: (travelStyle: TravelStyle) => Promise<void>;
@@ -82,27 +88,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     fullName: string,
     role: "customer" | "vendor" = "customer",
-  ) {
+    businessName?: string,
+  ): Promise<AuthUser> {
     const res = await apiRequest("POST", "/api/auth/register", {
       email,
       password,
       fullName,
       role,
+      ...(businessName ? { businessName } : {}),
     });
     const json = (await res.json()) as { user: AuthUser };
     await AsyncStorage.removeItem(GUEST_KEY);
     setIsGuest(false);
     setUser(json.user);
     queryClient.setQueryData(["/api/auth/me"], { user: json.user });
+    return json.user;
   }
 
-  async function signIn(email: string, password: string) {
+  async function signIn(email: string, password: string): Promise<AuthUser> {
     const res = await apiRequest("POST", "/api/auth/login", { email, password });
     const json = (await res.json()) as { user: AuthUser };
     await AsyncStorage.removeItem(GUEST_KEY);
     setIsGuest(false);
     setUser(json.user);
     queryClient.setQueryData(["/api/auth/me"], { user: json.user });
+    return json.user;
   }
 
   async function signOut() {

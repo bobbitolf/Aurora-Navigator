@@ -298,6 +298,30 @@ The customer mobile app is now a horizontal multi-state, multi-category marketpl
 ### Legacy Alaska content
 Routes, campgrounds, weather/aurora, itinerary, and social components (`components/RouteMap`, `CampgroundCard`, `WeatherAuroraView`, etc.) remain in the repo and back the `Explore Alaska` hub. The deep Alaska-specific screens (full route browser, aurora forecast, campground detail) are wired up in a future Alaska deep-dive task.
 
+## Onboarding (Customers + Vendors)
+
+### Mobile (`app/auth.tsx`)
+- Sign Up form has a "I want to rent" / "I want to host" segment that drives `signUp(..., role)`.
+- Customer signup → `/onboarding` → `/(tabs)`.
+- Vendor signup → `/vendor-pending` (mobile parking screen with deep-link to web vendor portal).
+- Sign In also routes vendors to `/vendor-pending` (vendor management lives on web).
+
+### Web portal vendor self-signup
+- `/register` (`web/src/pages/RegisterPage.tsx`) — full vendor signup form (name, business name, email, password, ToS checkbox).
+- Posts to `/api/auth/register` with `role:"vendor"` + `businessName` (new optional field on `registerUserSchema`).
+- Backend creates user + auto-creates `vendors` row with `status:"pending"`, slug derived from business name with collision-retry (6→8→12→36 char userId suffix).
+- After signup vendor lands on `/vendor` and sees `<VendorOnboardingChecklist />` at the top of `VendorHomePage`.
+
+### `<VendorOnboardingChecklist />` (`web/src/components/`)
+- 4 steps with progress bar: Profile → Stripe KYC → First listing → Admin approval.
+- Pulls `/api/vendors/me` + `/api/vendors/me/stats`. Hides itself once all 4 are done.
+- Each incomplete step has a CTA button linking to the relevant portal page.
+
+### Backend changes
+- `shared/schema.ts: registerUserSchema` now accepts optional `businessName` (max 120 chars). Role enum still locked to `customer | vendor` — admin/superadmin cannot self-register.
+- `server/routes.ts POST /api/auth/register` slug generation hardened against unique-index collisions on `vendors.slug` (DB-level retry loop on Postgres `23505`).
+- Listings created by vendors with `status !== "approved"` stay locked to `draft` (already enforced in `server/routes/vendor-portal.ts`).
+
 ## Common Pitfalls Avoided
 
 - `bcryptjs` over `bcrypt` to skip native compilation

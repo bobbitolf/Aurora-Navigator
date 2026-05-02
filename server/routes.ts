@@ -76,14 +76,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
         role,
       });
 
-      // Auto-create empty vendor record for vendor signups
+      // Auto-create empty vendor record for vendor signups (status defaults to "pending")
       if (role === "vendor") {
-        await db.insert(vendors).values({
-          userId: user.id,
-          businessName: input.fullName ?? input.email.split("@")[0],
-          slug: `vendor-${user.id.slice(0, 8)}`,
-          contactEmail: input.email,
-        });
+        const businessName =
+          input.businessName ?? input.fullName ?? input.email.split("@")[0];
+        const baseSlug = (businessName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40)) || `vendor-${user.id.slice(0, 8)}`;
+        // Retry on unique-slug collision: append progressively longer userId suffix
+        let inserted = false;
+        let lastErr: unknown = null;
+        for (const suffixLen of [6, 8, 12, 36]) {
+          const slug = `${baseSlug}-${user.id.slice(0, suffixLen)}`;
+          try {
+            await db.insert(vendors).values({
+              userId: user.id,
+              businessName,
+              slug,
+              contactEmail: input.email,
+            });
+            inserted = true;
+            break;
+          } catch (e: any) {
+            lastErr = e;
+            // Postgres unique violation
+            if (e?.code !== "23505") throw e;
+          }
+        }
+        if (!inserted) throw lastErr;
       }
 
       // Rotate session ID on auth boundary to prevent fixation

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
 import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { VendorLayout } from "./pages/vendor/VendorLayout";
 import { VendorHomePage } from "./pages/vendor/VendorHomePage";
@@ -24,6 +25,8 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/become-a-vendor" element={<Navigate to="/register" replace />} />
 
         <Route
           path="/vendor"

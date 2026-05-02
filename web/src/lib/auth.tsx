@@ -12,10 +12,19 @@ import {
 import { api } from "./api";
 import type { PortalUser, UserRole } from "./types";
 
+export interface RegisterInput {
+  email: string;
+  password: string;
+  fullName: string;
+  businessName?: string;
+  role: "customer" | "vendor";
+}
+
 interface AuthContextValue {
   user: PortalUser | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<PortalUser>;
+  register: (input: RegisterInput) => Promise<PortalUser>;
   logout: () => Promise<void>;
   hasRole: (...roles: UserRole[]) => boolean;
 }
@@ -50,6 +59,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  const registerMutation = useMutation({
+    mutationFn: async (input: RegisterInput) => {
+      const data = await api.post<{ user: PortalUser }>(
+        "/api/auth/register",
+        input,
+      );
+      return data.user;
+    },
+  });
+
   const logoutMutation = useMutation({
     mutationFn: async () => {
       await api.post("/api/auth/logout");
@@ -65,6 +84,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         qc.setQueryData(["/api/auth/me"], u);
         return u;
       },
+      register: async (input) => {
+        const u = await registerMutation.mutateAsync(input);
+        qc.setQueryData(["/api/auth/me"], u);
+        return u;
+      },
       logout: async () => {
         await logoutMutation.mutateAsync();
         qc.setQueryData(["/api/auth/me"], null);
@@ -75,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return r ? roles.includes(r) : false;
       },
     }),
-    [meQuery.data, meQuery.isLoading, loginMutation, logoutMutation, qc],
+    [meQuery.data, meQuery.isLoading, loginMutation, registerMutation, logoutMutation, qc],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

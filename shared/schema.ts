@@ -850,6 +850,7 @@ export const registerUserSchema = z.object({
   email: z.string().email().toLowerCase(),
   password: z.string().min(8).max(100),
   fullName: z.string().min(1).max(120).optional(),
+  businessName: z.string().min(1).max(120).optional(),
   role: z.enum(["customer", "vendor"]).optional().default("customer"),
 });
 
