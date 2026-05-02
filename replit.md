@@ -328,6 +328,19 @@ The customer mobile app is now a horizontal multi-state, multi-category marketpl
 ### Legacy Alaska content
 Routes, campgrounds, weather/aurora, itinerary, and social components (`components/RouteMap`, `CampgroundCard`, `WeatherAuroraView`, etc.) remain in the repo and back the `Explore Alaska` hub. The deep Alaska-specific screens (full route browser, aurora forecast, campground detail) are wired up in a future Alaska deep-dive task.
 
+## Booking Wizard + Pricing Calculator (Task #8)
+
+*   **Source of truth:** `shared/pricing.ts` — pure, side-effect-free calculator imported by both server and mobile. Inputs: listing pricing (per-day/week/month), state code, dates, addons, insurance tier. Outputs: full `QuoteBreakdown` with itemized rental subtotal, cleaning fee, addons, insurance, taxes, service fee (`SERVICE_FEE_BPS=1200`), and platform fee (`PLATFORM_FEE_BPS=1000`).
+*   **Tier discount logic:** if a stay reaches 28+ nights and `pricePerMonth` is set, effective daily rate falls to `pricePerMonth/28`; same for `pricePerWeek` at 7+ nights. Otherwise effective rate equals posted daily.
+*   **State sales tax:** baked-in 50-state lookup table in basis points (e.g. NY 853 bps, CA 725 bps, OR 0 bps). Applied to `taxableSubtotal = rental + cleaning + addons + insurance`. Service fees and refundable security deposits are NOT taxed.
+*   **Add-on catalog:** 6 SKUs — `unlimited_mileage`, `generator`, `bike_rack`, `kitchen_kit`, `bedding_kit`, `pet_clean` — each priced per-day with icon metadata for the wizard.
+*   **Insurance catalog:** 3 tiers — `basic` ($19/d, $1500 deductible), `standard` ($29/d, $1000 deductible, default), `premium` ($49/d, $500 deductible, $1M liability).
+*   **Server endpoints:**
+    *   `POST /api/bookings/quote` — auth optional; validates listing exists, dates ordered, within `minRentalDays`/`maxRentalDays`, addon ids in catalog, insurance tier in catalog. Returns `{ quote, catalog }` so the client can render the same labels/icons it priced against. No DB write.
+    *   `POST /api/bookings` — recomputes the quote server-side (never trusts client totals), persists `addons`, `insurance`, `taxRateBps`, and the full `QuoteBreakdown` snapshot in `bookings.metadata` (jsonb). Stores `pricePerDay` as the **effective** daily rate so existing payouts/Stripe flows keep working unchanged.
+*   **Wizard UI (`app/booking/new.tsx`):** 4-step flow — Dates → Pickup → Extras → Review — with progress bar, sticky CTA showing live total, and accent color from the listing's category. Live server quote (`lib/usePriceQuote.ts`) is the authoritative price displayed; debounced 250ms so addon toggles don't thrash the API.
+*   **Draft persistence (`lib/usePriceQuote.ts`):** wizard state auto-saves to AsyncStorage under `pickrv:booking_draft:v1:<listingId>` with a 24-hour TTL. Drops add-ons/insurance values that have been retired since the draft was written. Cleared on successful booking submit.
+
 ## Onboarding (Customers + Vendors)
 
 ### Mobile (`app/auth.tsx`)

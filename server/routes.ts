@@ -14,6 +14,16 @@ import {
 } from "@shared/schema";
 import { storage, publicUser } from "./storage";
 import {
+  calculateQuote,
+  diffDaysISO,
+  ADDON_CATALOG,
+  INSURANCE_CATALOG,
+  isValidAddon,
+  isValidInsurance,
+  type AddonId,
+  type InsuranceTier,
+} from "@shared/pricing";
+import {
   buildSessionMiddleware,
   hashPassword,
   verifyPassword,
@@ -306,6 +316,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   /* ----------------------------- Bookings ------------------------------ */
 
+  const addonsSchema = z
+    .array(z.string().refine((s) => isValidAddon(s), "unknown_addon"))
+    .max(20)
+    .optional();
+  const insuranceSchema = z
+    .string()
+    .refine((s) => isValidInsurance(s), "unknown_insurance")
+    .nullable()
+    .optional();
+
   const createBookingSchema = z.object({
     listingId: z.string().min(1),
     startDate: z.string().datetime().or(z.string().min(8)),
@@ -313,6 +333,68 @@ export async function registerRoutes(app: Express): Promise<Server> {
     pickupLocation: z.string().max(240).optional(),
     dropoffLocation: z.string().max(240).optional(),
     notes: z.string().max(2000).optional(),
+    addons: addonsSchema,
+    insurance: insuranceSchema,
+  });
+
+  const quoteBookingSchema = z.object({
+    listingId: z.string().min(1),
+    startDate: z.string().min(8),
+    endDate: z.string().min(8),
+    addons: addonsSchema,
+    insurance: insuranceSchema,
+  });
+
+  // Server-authoritative price quote. Auth optional so the wizard can
+  // preview prices before sign-in. Always recomputed from the live
+  // listing row — never trust client-provided money.
+  app.post("/api/bookings/quote", async (req: Request, res: Response) => {
+    try {
+      const input = quoteBookingSchema.parse(req.body);
+      const days = diffDaysISO(input.startDate, input.endDate);
+      if (days < 1) {
+        return res.status(400).json({ message: "End date must be after start date" });
+      }
+      const [listing] = await db
+        .select()
+        .from(listings)
+        .where(eq(listings.id, input.listingId))
+        .limit(1);
+      if (!listing || listing.status !== "active") {
+        return res.status(404).json({ message: "Listing not available" });
+      }
+      if (listing.minRentalDays && days < listing.minRentalDays) {
+        return res.status(400).json({
+          message: `Minimum rental is ${listing.minRentalDays} day(s) for this listing`,
+        });
+      }
+      if (listing.maxRentalDays && days > listing.maxRentalDays) {
+        return res.status(400).json({
+          message: `Maximum rental is ${listing.maxRentalDays} day(s) for this listing`,
+        });
+      }
+      const quote = calculateQuote(
+        {
+          pricePerDay: listing.pricePerDay,
+          pricePerWeek: listing.pricePerWeek ?? null,
+          pricePerMonth: listing.pricePerMonth ?? null,
+          cleaningFee: listing.cleaningFee ?? null,
+          securityDeposit: listing.securityDeposit ?? null,
+          stateCode: listing.stateCode,
+        },
+        {
+          days,
+          addons: (input.addons ?? []) as AddonId[],
+          insurance: (input.insurance ?? null) as InsuranceTier | null,
+        },
+      );
+      res.json({
+        quote,
+        catalog: { addons: ADDON_CATALOG, insurance: INSURANCE_CATALOG },
+      });
+    } catch (err) {
+      handleError(res, err);
+    }
   });
 
   // Customer's own bookings
@@ -375,15 +457,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         const days = Math.max(1, Math.ceil((+end - +start) / 86400000));
-        const subtotal = listing.pricePerDay * days;
-        const cleaningFee = listing.cleaningFee ?? 0;
-        const securityDeposit = listing.securityDeposit ?? 0;
-        // 12% service fee, 10% platform fee (placeholder until Stripe Connect task)
-        const serviceFee = Math.round(subtotal * 0.12);
-        const taxes = 0;
-        const totalPrice = subtotal + cleaningFee + serviceFee + taxes;
-        const platformFee = Math.round(totalPrice * 0.1);
-        const vendorPayout = totalPrice - platformFee;
+        if (listing.minRentalDays && days < listing.minRentalDays) {
+          return res.status(400).json({
+            message: `Minimum rental is ${listing.minRentalDays} day(s) for this listing`,
+          });
+        }
+        if (listing.maxRentalDays && days > listing.maxRentalDays) {
+          return res.status(400).json({
+            message: `Maximum rental is ${listing.maxRentalDays} day(s) for this listing`,
+          });
+        }
+
+        // Server-authoritative price computation. NEVER trust client money.
+        const quote = calculateQuote(
+          {
+            pricePerDay: listing.pricePerDay,
+            pricePerWeek: listing.pricePerWeek ?? null,
+            pricePerMonth: listing.pricePerMonth ?? null,
+            cleaningFee: listing.cleaningFee ?? null,
+            securityDeposit: listing.securityDeposit ?? null,
+            stateCode: listing.stateCode,
+          },
+          {
+            days,
+            addons: (input.addons ?? []) as AddonId[],
+            insurance: (input.insurance ?? null) as InsuranceTier | null,
+          },
+        );
 
         const confirmationCode = `PR-${Date.now().toString(36).toUpperCase()}`;
         const [created] = await db
@@ -397,21 +497,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
             endDate: end,
             pickupLocation: input.pickupLocation ?? listing.pickupCity ?? null,
             dropoffLocation: input.dropoffLocation ?? listing.pickupCity ?? null,
-            pricePerDay: listing.pricePerDay,
+            // Daily rate that was actually charged — uses the effective rate
+            // after weekly/monthly tier discounts kicked in. daysCount × this
+            // == subtotal so historical receipts stay consistent.
+            pricePerDay: quote.effectiveDailyRate,
             daysCount: days,
-            subtotal,
-            cleaningFee,
-            securityDeposit,
-            serviceFee,
-            taxes,
-            totalPrice,
-            platformFee,
-            vendorPayout,
+            subtotal: quote.rentalSubtotal,
+            cleaningFee: quote.cleaningFee,
+            securityDeposit: quote.securityDeposit,
+            serviceFee: quote.serviceFee,
+            taxes: quote.taxes,
+            totalPrice: quote.total,
+            platformFee: quote.platformFee,
+            vendorPayout: quote.vendorPayout,
             notes: input.notes ?? null,
             confirmationCode,
+            metadata: {
+              addons: quote.addons,
+              addonsSubtotal: quote.addonsSubtotal,
+              insurance: quote.insurance,
+              insuranceSubtotal: quote.insuranceSubtotal,
+              taxRateBps: quote.taxRateBps,
+              effectiveDailyRate: quote.effectiveDailyRate,
+              postedDailyRate: listing.pricePerDay,
+            },
           })
           .returning();
-        res.status(201).json({ booking: created });
+        res.status(201).json({ booking: created, quote });
       } catch (err) {
         handleError(res, err);
       }
