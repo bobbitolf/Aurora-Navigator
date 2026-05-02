@@ -21,6 +21,7 @@ import { db } from "../db";
 import {
   fleetContracts,
   fleetAssets,
+  fleetPricingRules,
   fleetContractStatusEnum,
   fleetAssetStatusEnum,
   vendors,
@@ -735,6 +736,225 @@ export function registerAdminFleetRoutes(app: Express) {
           inserted: inserted.length,
           attempted: body.rows.length,
           errors,
+        });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  /* ========================================================================
+   * Pricing rules (per-state / per-category / per-season)
+   * ====================================================================== */
+
+  const pricingRuleSchema = z
+    .object({
+      name: z.string().min(1).max(120),
+      stateCode: z.string().length(2).nullable().optional(),
+      categoryId: z.string().nullable().optional(),
+      seasonStart: z.string().datetime().nullable().optional(),
+      seasonEnd: z.string().datetime().nullable().optional(),
+      absolutePriceCents: z.number().int().positive().nullable().optional(),
+      multiplierBps: z.number().int().positive().nullable().optional(),
+      priority: z.number().int().min(0).max(10000).default(100),
+      status: z.enum(["active", "inactive"]).default("active"),
+    })
+    .refine(
+      (v) =>
+        (v.absolutePriceCents != null && v.multiplierBps == null) ||
+        (v.absolutePriceCents == null && v.multiplierBps != null),
+      { message: "exactly one of absolutePriceCents | multiplierBps required" },
+    )
+    .refine(
+      (v) =>
+        !v.seasonStart ||
+        !v.seasonEnd ||
+        new Date(v.seasonStart) <= new Date(v.seasonEnd),
+      { message: "seasonStart must be <= seasonEnd" },
+    );
+
+  app.get(
+    "/api/admin/fleet/pricing-rules",
+    requireRole("admin", "superadmin"),
+    async (_req, res) => {
+      try {
+        const rules = await db
+          .select()
+          .from(fleetPricingRules)
+          .orderBy(desc(fleetPricingRules.priority), desc(fleetPricingRules.updatedAt));
+        return res.json({ rules });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/fleet/pricing-rules",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const body = pricingRuleSchema.parse(req.body);
+        const [created] = await db
+          .insert(fleetPricingRules)
+          .values({
+            name: body.name,
+            stateCode: body.stateCode ?? null,
+            categoryId: body.categoryId ?? null,
+            seasonStart: body.seasonStart ? new Date(body.seasonStart) : null,
+            seasonEnd: body.seasonEnd ? new Date(body.seasonEnd) : null,
+            absolutePriceCents: body.absolutePriceCents ?? null,
+            multiplierBps: body.multiplierBps ?? null,
+            priority: body.priority,
+            status: body.status,
+            createdByUserId: req.session.userId!,
+          })
+          .returning();
+        return res.status(201).json({ rule: created });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  app.patch(
+    "/api/admin/fleet/pricing-rules/:id",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const body = pricingRuleSchema.partial().parse(req.body);
+        const update: Record<string, unknown> = { updatedAt: new Date() };
+        if (body.name !== undefined) update.name = body.name;
+        if (body.stateCode !== undefined) update.stateCode = body.stateCode;
+        if (body.categoryId !== undefined) update.categoryId = body.categoryId;
+        if (body.seasonStart !== undefined)
+          update.seasonStart = body.seasonStart ? new Date(body.seasonStart) : null;
+        if (body.seasonEnd !== undefined)
+          update.seasonEnd = body.seasonEnd ? new Date(body.seasonEnd) : null;
+        if (body.absolutePriceCents !== undefined)
+          update.absolutePriceCents = body.absolutePriceCents;
+        if (body.multiplierBps !== undefined)
+          update.multiplierBps = body.multiplierBps;
+        if (body.priority !== undefined) update.priority = body.priority;
+        if (body.status !== undefined) update.status = body.status;
+        const [updated] = await db
+          .update(fleetPricingRules)
+          .set(update)
+          .where(eq(fleetPricingRules.id, req.params.id))
+          .returning();
+        if (!updated) return res.status(404).json({ message: "Rule not found" });
+        return res.json({ rule: updated });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  app.delete(
+    "/api/admin/fleet/pricing-rules/:id",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const [deleted] = await db
+          .delete(fleetPricingRules)
+          .where(eq(fleetPricingRules.id, req.params.id))
+          .returning();
+        if (!deleted) return res.status(404).json({ message: "Rule not found" });
+        return res.json({ ok: true });
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  /**
+   * Apply active rules to fleet_assets. Rule selection per asset:
+   *   1. Filter rules by status='active', stateCode matches (or null), categoryId
+   *      matches (or null), and "now" is within (seasonStart..seasonEnd] or season
+   *      bounds are null.
+   *   2. Pick the highest-priority match. Resolve price = absolutePriceCents OR
+   *      (current pricePerDayCents * multiplierBps / 10000). If the asset has no
+   *      base price the multiplier rule is skipped.
+   *   3. Write the resolved price back to fleet_assets.pricePerDayCents.
+   *
+   * Returns a per-asset summary so the UI can show what changed.
+   */
+  app.post(
+    "/api/admin/fleet/pricing-rules/apply",
+    requireRole("admin", "superadmin"),
+    async (req, res) => {
+      try {
+        const now = new Date();
+        const rules = await db
+          .select()
+          .from(fleetPricingRules)
+          .where(eq(fleetPricingRules.status, "active"))
+          .orderBy(desc(fleetPricingRules.priority), desc(fleetPricingRules.updatedAt));
+        const assets = await db.select().from(fleetAssets);
+
+        let updated = 0;
+        const changes: Array<{
+          assetId: string;
+          assetCode: string;
+          oldPrice: number | null;
+          newPrice: number;
+          ruleId: string;
+        }> = [];
+
+        for (const a of assets) {
+          const matched = rules.find((r) => {
+            if (r.stateCode && r.stateCode !== a.currentStateCode) return false;
+            if (r.categoryId && r.categoryId !== a.categoryId) return false;
+            if (r.seasonStart && now < r.seasonStart) return false;
+            if (r.seasonEnd && now > r.seasonEnd) return false;
+            return true;
+          });
+          if (!matched) continue;
+
+          let newPrice: number | null = null;
+          if (matched.absolutePriceCents != null) {
+            newPrice = matched.absolutePriceCents;
+          } else if (matched.multiplierBps != null && a.pricePerDayCents != null) {
+            newPrice = Math.round(
+              (a.pricePerDayCents * matched.multiplierBps) / 10000,
+            );
+          }
+          if (newPrice == null || newPrice === a.pricePerDayCents) continue;
+
+          await db
+            .update(fleetAssets)
+            .set({ pricePerDayCents: newPrice, updatedAt: new Date() })
+            .where(eq(fleetAssets.id, a.id));
+          if (a.listingId) {
+            await db
+              .update(listings)
+              .set({ pricePerDayCents: newPrice, updatedAt: new Date() })
+              .where(eq(listings.id, a.listingId));
+          }
+          updated++;
+          changes.push({
+            assetId: a.id,
+            assetCode: a.assetCode,
+            oldPrice: a.pricePerDayCents,
+            newPrice,
+            ruleId: matched.id,
+          });
+        }
+
+        await logFleetAction(
+          req,
+          "fleet.pricing_rules.apply",
+          "fleet_asset",
+          "*",
+          { rulesEvaluated: rules.length, assetsUpdated: updated },
+        );
+
+        return res.json({
+          ok: true,
+          rulesEvaluated: rules.length,
+          assetsTotal: assets.length,
+          assetsUpdated: updated,
+          changes,
         });
       } catch (err) {
         handleError(res, err);

@@ -1059,6 +1059,43 @@ export const fleetAssets = pgTable(
   }),
 );
 
+/**
+ * Fleet pricing rules — admins author rules that resolve to an effective
+ * `pricePerDayCents` for fleet_assets. Scope is (state | category | season)
+ * with all three independently optional. When multiple rules match an asset
+ * the highest `priority` wins; ties break by most-recent updatedAt.
+ *
+ * Rules apply via POST /api/admin/fleet/pricing-rules/apply which iterates
+ * fleet_assets and writes the resolved price into pricePerDayCents. We
+ * apply on demand rather than on every read so the asset's price is
+ * stable and indexable.
+ */
+export const fleetPricingRules = pgTable(
+  "fleet_pricing_rules",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    name: text("name").notNull(),
+    stateCode: varchar("state_code", { length: 2 }).references(
+      () => states.code,
+    ),
+    categoryId: varchar("category_id").references(() => vehicleCategories.id),
+    seasonStart: timestamp("season_start"),
+    seasonEnd: timestamp("season_end"),
+    // Exactly one of these is non-null (validated at the API layer).
+    absolutePriceCents: integer("absolute_price_cents"),
+    multiplierBps: integer("multiplier_bps"),
+    priority: integer("priority").notNull().default(100),
+    status: text("status").notNull().default("active"),
+    createdByUserId: varchar("created_by_user_id").references(() => users.id),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    statusIdx: index("fleet_pricing_rules_status_idx").on(t.status),
+    priorityIdx: index("fleet_pricing_rules_priority_idx").on(t.priority),
+  }),
+);
+
 /* ============================================================================
  * RELATIONS
  * ========================================================================== */

@@ -104,7 +104,7 @@ const BULK_NONE: BulkPanel = { kind: "none" };
 
 export function AdminFleetPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"contracts" | "assets">("contracts");
+  const [tab, setTab] = useState<"contracts" | "assets" | "pricing">("contracts");
   const [creatingContract, setCreatingContract] = useState(false);
   const [creatingAsset, setCreatingAsset] = useState(false);
   const [contractForm, setContractForm] = useState<ContractForm>(EMPTY_CONTRACT);
@@ -359,6 +359,9 @@ export function AdminFleetPage() {
         </TabButton>
         <TabButton active={tab === "assets"} onClick={() => setTab("assets")}>
           Assets ({assets.length})
+        </TabButton>
+        <TabButton active={tab === "pricing"} onClick={() => setTab("pricing")}>
+          Pricing rules
         </TabButton>
       </div>
 
@@ -1020,6 +1023,389 @@ export function AdminFleetPage() {
             />
           )}
         </>
+      )}
+
+      {tab === "pricing" && (
+        <PricingRulesTab
+          categories={categories}
+          onMessage={setActionMsg}
+        />
+      )}
+    </div>
+  );
+}
+
+interface PricingRule {
+  id: string;
+  name: string;
+  stateCode: string | null;
+  categoryId: string | null;
+  seasonStart: string | null;
+  seasonEnd: string | null;
+  absolutePriceCents: number | null;
+  multiplierBps: number | null;
+  priority: number;
+  status: "active" | "inactive";
+  updatedAt: string;
+}
+
+interface PricingRuleForm {
+  name: string;
+  stateCode: string;
+  categoryId: string;
+  seasonStart: string;
+  seasonEnd: string;
+  mode: "absolute" | "multiplier";
+  absolutePriceCents: number | "";
+  multiplierBps: number | "";
+  priority: number;
+  status: "active" | "inactive";
+}
+
+const EMPTY_RULE: PricingRuleForm = {
+  name: "",
+  stateCode: "",
+  categoryId: "",
+  seasonStart: "",
+  seasonEnd: "",
+  mode: "multiplier",
+  absolutePriceCents: "",
+  multiplierBps: 10000,
+  priority: 100,
+  status: "active",
+};
+
+function PricingRulesTab({
+  categories,
+  onMessage,
+}: {
+  categories: VehicleCategory[];
+  onMessage: (m: string | null) => void;
+}) {
+  const qc = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<PricingRuleForm>(EMPTY_RULE);
+
+  const rulesQ = useQuery({
+    queryKey: ["/api/admin/fleet/pricing-rules"],
+    queryFn: () =>
+      api.get<{ rules: PricingRule[] }>("/api/admin/fleet/pricing-rules"),
+  });
+
+  const createRule = useMutation({
+    mutationFn: (input: PricingRuleForm) =>
+      api.post("/api/admin/fleet/pricing-rules", {
+        name: input.name,
+        stateCode: input.stateCode || null,
+        categoryId: input.categoryId || null,
+        seasonStart: input.seasonStart
+          ? new Date(input.seasonStart).toISOString()
+          : null,
+        seasonEnd: input.seasonEnd
+          ? new Date(input.seasonEnd).toISOString()
+          : null,
+        absolutePriceCents:
+          input.mode === "absolute" && input.absolutePriceCents !== ""
+            ? input.absolutePriceCents
+            : null,
+        multiplierBps:
+          input.mode === "multiplier" && input.multiplierBps !== ""
+            ? input.multiplierBps
+            : null,
+        priority: input.priority,
+        status: input.status,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fleet/pricing-rules"] });
+      setForm(EMPTY_RULE);
+      setCreating(false);
+    },
+  });
+
+  const deleteRule = useMutation({
+    mutationFn: (id: string) =>
+      api.del(`/api/admin/fleet/pricing-rules/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fleet/pricing-rules"] });
+    },
+  });
+
+  const applyRules = useMutation({
+    mutationFn: () =>
+      api.post<{ rulesEvaluated: number; assetsUpdated: number }>(
+        "/api/admin/fleet/pricing-rules/apply",
+      ),
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fleet/assets"] });
+      onMessage(
+        `Applied ${data.rulesEvaluated} rule(s) — ${data.assetsUpdated} asset(s) repriced.`,
+      );
+    },
+  });
+
+  const rules = rulesQ.data?.rules ?? [];
+  const createErr = (createRule.error as Error | null)?.message ?? null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-frost">
+          Rules resolve a per-day rate by state, category, and season. Highest{" "}
+          <code>priority</code> wins per asset; ties break by most-recent edit.
+        </p>
+        <div className="flex gap-2">
+          <button
+            className="btn-secondary"
+            onClick={() => applyRules.mutate()}
+            disabled={applyRules.isPending || rules.length === 0}
+            data-testid="apply-pricing-rules"
+          >
+            {applyRules.isPending ? "Applying…" : "Apply rules now"}
+          </button>
+          <button
+            className="btn-primary"
+            onClick={() => setCreating((v) => !v)}
+            data-testid="open-new-pricing-rule"
+          >
+            <Plus size={16} />
+            {creating ? "Cancel" : "New rule"}
+          </button>
+        </div>
+      </div>
+
+      {creating && (
+        <form
+          className="space-y-3 rounded-lg border border-white/5 bg-white/5 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            createRule.mutate(form);
+          }}
+        >
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Name">
+              <input
+                className="input"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+                data-testid="rule-name"
+              />
+            </Field>
+            <Field label="Priority (higher wins)">
+              <input
+                type="number"
+                className="input"
+                value={form.priority}
+                onChange={(e) =>
+                  setForm({ ...form, priority: Number(e.target.value) })
+                }
+                min={0}
+                max={10000}
+              />
+            </Field>
+            <Field label="State code (blank = any)">
+              <input
+                className="input"
+                maxLength={2}
+                value={form.stateCode}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    stateCode: e.target.value.toUpperCase(),
+                  })
+                }
+                placeholder="e.g. CA"
+              />
+            </Field>
+            <Field label="Category (blank = any)">
+              <select
+                className="input"
+                value={form.categoryId}
+                onChange={(e) =>
+                  setForm({ ...form, categoryId: e.target.value })
+                }
+              >
+                <option value="">Any category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Season start (blank = any)">
+              <input
+                type="date"
+                className="input"
+                value={form.seasonStart}
+                onChange={(e) =>
+                  setForm({ ...form, seasonStart: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Season end (blank = any)">
+              <input
+                type="date"
+                className="input"
+                value={form.seasonEnd}
+                onChange={(e) =>
+                  setForm({ ...form, seasonEnd: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Pricing mode">
+              <select
+                className="input"
+                value={form.mode}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    mode: e.target.value as "absolute" | "multiplier",
+                  })
+                }
+              >
+                <option value="multiplier">Multiplier (basis points)</option>
+                <option value="absolute">Absolute ($/day in cents)</option>
+              </select>
+            </Field>
+            {form.mode === "multiplier" ? (
+              <Field label="Multiplier bps (10000 = 1.00x)">
+                <input
+                  type="number"
+                  className="input"
+                  value={form.multiplierBps}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      multiplierBps:
+                        e.target.value === "" ? "" : Number(e.target.value),
+                    })
+                  }
+                  min={1}
+                  required
+                />
+              </Field>
+            ) : (
+              <Field label="Absolute price (cents)">
+                <input
+                  type="number"
+                  className="input"
+                  value={form.absolutePriceCents}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      absolutePriceCents:
+                        e.target.value === "" ? "" : Number(e.target.value),
+                    })
+                  }
+                  min={1}
+                  required
+                />
+              </Field>
+            )}
+          </div>
+          {createErr && (
+            <div className="text-sm text-red-300">{createErr}</div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setCreating(false);
+                setForm(EMPTY_RULE);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={createRule.isPending}
+              data-testid="submit-pricing-rule"
+            >
+              {createRule.isPending ? "Saving…" : "Create rule"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {rulesQ.isLoading ? (
+        <Spinner />
+      ) : rules.length === 0 ? (
+        <EmptyState
+          title="No pricing rules"
+          hint="Create rules to control fleet pricing by state, category, and season."
+        />
+      ) : (
+        <DataTable
+          rows={rules}
+          rowKey={(r) => r.id}
+          columns={[
+            {
+              header: "Rule",
+              cell: (r) => (
+                <div>
+                  <div className="font-semibold text-snow">{r.name}</div>
+                  <div className="text-xs text-frost">
+                    priority {r.priority} ·{" "}
+                    <Badge tone={r.status === "active" ? "success" : "muted"}>
+                      {r.status}
+                    </Badge>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              header: "Scope",
+              cell: (r) => (
+                <span className="text-xs text-frost">
+                  {r.stateCode ?? "any state"} ·{" "}
+                  {categories.find((c) => c.id === r.categoryId)?.name ??
+                    "any category"}
+                </span>
+              ),
+            },
+            {
+              header: "Season",
+              cell: (r) =>
+                r.seasonStart || r.seasonEnd ? (
+                  <span className="text-xs text-frost">
+                    {r.seasonStart
+                      ? new Date(r.seasonStart).toLocaleDateString()
+                      : "…"}
+                    {" – "}
+                    {r.seasonEnd
+                      ? new Date(r.seasonEnd).toLocaleDateString()
+                      : "…"}
+                  </span>
+                ) : (
+                  <span className="text-xs text-frost">year-round</span>
+                ),
+            },
+            {
+              header: "Pricing",
+              cell: (r) =>
+                r.absolutePriceCents != null
+                  ? `$${(r.absolutePriceCents / 100).toFixed(0)}/day`
+                  : `${((r.multiplierBps ?? 0) / 100).toFixed(2)}%`,
+            },
+            {
+              header: "",
+              className: "text-right",
+              cell: (r) => (
+                <button
+                  className="btn-secondary !py-1 text-xs"
+                  onClick={() => deleteRule.mutate(r.id)}
+                  disabled={deleteRule.isPending}
+                  data-testid={`delete-rule-${r.id}`}
+                >
+                  Delete
+                </button>
+              ),
+            },
+          ]}
+        />
       )}
     </div>
   );

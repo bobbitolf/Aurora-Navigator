@@ -175,21 +175,22 @@ async function runAvailabilitySync(supplier: SupplierIntegration) {
     byListing.set(listingId, arr);
   }
 
-  if (byListing.size === 0) return;
-
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
 
   // One transaction: replace future blocked windows with the freshly
-  // pulled snapshot. We delete by (listingId, isBlocked, endDate >= today)
-  // so historical blocks (used by reporting) are preserved.
+  // pulled snapshot. We delete future blocks for EVERY active supplier
+  // listing — not just the ones the supplier returned blocks for —
+  // because a listing whose blocks have been lifted upstream also needs
+  // its stale rows removed (otherwise unbooked dates stay falsely
+  // unavailable). Historical blocks (endDate < today) are preserved.
+  const allListingIds = supplierListings.map((l) => l.id);
   await db.transaction(async (tx) => {
-    const listingIds = Array.from(byListing.keys());
     await tx
       .delete(availability)
       .where(
         and(
-          inArray(availability.listingId, listingIds),
+          inArray(availability.listingId, allListingIds),
           eq(availability.isBlocked, true),
           gte(availability.endDate, today),
         ),
