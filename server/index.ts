@@ -252,14 +252,21 @@ function setupErrorHandler(app: express.Application) {
       host: "0.0.0.0",
       reusePort: true,
     },
-    () => {
+    async () => {
       log(`express server serving on port ${port}`);
       // One-shot data backfills required by Task #19 (vendor-tier infra).
       // Safe to run on every boot — the function checks for stale rows
       // before issuing any UPDATE and is idempotent.
-      backfillSystemVendorTiers().catch((err) => {
+      //
+      // Awaited so the supplier worker (started below) can never race the
+      // backfill — otherwise it could insert a new is_system_vendor row
+      // between the supplier-update and the catch-all-pickrv_owned-update,
+      // mis-routing it to pickrv_owned and corrupting commission resolution.
+      try {
+        await backfillSystemVendorTiers();
+      } catch (err) {
         console.error("[boot] backfillSystemVendorTiers failed", err);
-      });
+      }
       // Boot the supplier sync worker AFTER the HTTP server is listening so
       // health checks succeed promptly and a worker crash never blocks the
       // express bootstrap.
