@@ -60,12 +60,12 @@ export async function getStripeClient(): Promise<Stripe | null> {
   if (cachedClient && Date.now() - cachedAt < CACHE_TTL_MS) return cachedClient;
   const secret = await fetchStripeSecretKey();
   if (!secret) return null;
+  // Intentionally omit `apiVersion` so we always pin to the SDK's compiled
+  // `LatestApiVersion`. This is the type-safe path: the Stripe SDK's
+  // `StripeConfig.apiVersion` only accepts that literal, and any older
+  // string requires unsound casts. The SDK version itself is pinned in
+  // package.json, so this is just as deterministic but stays in-types.
   cachedClient = new Stripe(secret, {
-    // Pin a stable, well-supported API version. Update intentionally.
-    // Cast through `any` because the Stripe SDK's API-version literal type
-    // changes between minor releases — we don't want a type-only mismatch
-    // to block builds when bumping the SDK.
-    apiVersion: "2024-12-18.acacia" as any,
     typescript: true,
     appInfo: { name: "PickRV Marketplace", version: "1.0.0", url: "https://pickrv.com" },
   });

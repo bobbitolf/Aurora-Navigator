@@ -199,6 +199,9 @@ function configureExpoAndLanding(app: express.Application) {
   });
 
   app.use("/assets", express.static(path.resolve(process.cwd(), "assets")));
+  // Stored marketplace artifacts (invoice PDFs, statements, credit notes).
+  // URLs persisted in the DB (e.g. `invoices.pdf_url`) point at this mount.
+  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
   app.use(express.static(path.resolve(process.cwd(), "server/public")));
   app.use(express.static(path.resolve(process.cwd(), "static-build")));
 
