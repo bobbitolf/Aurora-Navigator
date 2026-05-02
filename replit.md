@@ -7,7 +7,7 @@ This repo currently ships:
 - **Mobile** customer app (Expo SDK 54, React Native, Expo Router) — port `8081`
 - **Backend** API + landing (Express + TypeScript) — port `5000`
 - **Database**: Replit-managed PostgreSQL with Drizzle ORM
-- **Web vendor/admin portal** (Next.js): planned in Foundation Task #3
+- **Web vendor/admin portal** (Vite + React + Tailwind, colocated in `web/`) — port `3000` (proxies `/api` → backend)
 
 The product was rebranded from "Alaska RV Rent" — Alaska is now state code `AK` in the marketplace (system vendor `PickRV Alaska Fleet`), and all legacy fleet/route/campground UI is repurposed as the Alaska state experience until the multi-state vendor flow is wired up.
 
@@ -174,7 +174,61 @@ GET    /api/admin/compliance/payouts             (admin)
 GET    /api/admin/compliance/refunds             (admin)
 GET    /api/admin/compliance/webhook-events      (admin)
 GET    /api/admin/compliance/agreements          (admin)
+
+# Vendor self-service portal (Task #3)
+GET    /api/vendors/me/stats                     (vendor) listings/bookings/payouts/rating + KYC snapshot
+PATCH  /api/vendors/me                           (vendor) update business profile
+GET    /api/vendors/me/listings                  (vendor) own listings
+POST   /api/vendors/me/listings                  (vendor) create listing (slug auto-derived)
+PATCH  /api/vendors/me/listings/:id              (vendor) update own listing
+GET    /api/vendors/me/bookings                  (vendor) bookings across own listings
+GET    /api/vendors/me/payouts                   (vendor) payout history
+GET    /api/vendors/me/reviews                   (vendor) reviews on own listings
+
+# Admin portal (Task #3)
+GET    /api/admin/stats                          (admin) marketplace summary (users/vendors/listings/bookings)
+GET    /api/admin/users?role=&q=                 (admin) list/search users
+PATCH  /api/admin/users/:id/role                 (superadmin) change role; audit-logged
+GET    /api/admin/vendors?status=                (admin) vendors w/ KYC join
+PATCH  /api/admin/vendors/:id/status             (admin) approve/suspend/reject; audit-logged
+GET    /api/admin/listings?status=               (admin) moderation queue
+PATCH  /api/admin/listings/:id/status            (admin) activate/pause/archive/feature; audit-logged
+GET    /api/admin/bookings?status=               (admin) all bookings w/ user+vendor+listing names
+GET    /api/admin/payments                       (admin) payment intents log
+GET    /api/admin/audit-log                      (admin) privileged action history
 ```
+
+## Web Portal (`web/`)
+
+A standalone Vite + React 18 + Tailwind app, colocated in `web/` and proxied to the same Express backend (so the session cookie works without CORS).
+
+```
+web/
+  vite.config.ts          # port 3000, allowedHosts: true (Replit preview), proxy /api → :5000
+  tailwind.config.js      # Aurora dark palette + DM Sans / Outfit
+  src/
+    main.tsx              # QueryClient + BrowserRouter + AuthProvider
+    App.tsx               # route table (login, /vendor/*, /admin/*)
+    lib/
+      api.ts              # fetch wrapper w/ credentials: include
+      auth.tsx            # AuthProvider (React Query — /api/auth/me + login/logout)
+      types.ts            # PortalUser, Vendor, Listing, Booking, Stats, …
+      format.ts           # cents → USD, dates, relative time
+    components/
+      PortalShell.tsx     # sidebar + mobile nav scroller; logout
+      ProtectedRoute.tsx  # role-gated route guard
+      LandingRedirect.tsx # role-based / redirect (admin → /admin, vendor → /vendor)
+      ui.tsx              # StatCard, Badge, DataTable, PageHeader, Spinner, EmptyState
+    pages/
+      LoginPage.tsx
+      vendor/{Layout,Home,Listings,Bookings,Payouts,Reviews,Settings}Page.tsx
+      admin/{Layout,Home,Users,Vendors,Listings,Bookings,Compliance,AuditLog}Page.tsx
+```
+
+- Two portals, shared shell: `/vendor/*` (role `vendor`) and `/admin/*` (roles `admin`/`superadmin`).
+- Vendor portal: dashboard stats, listings list, bookings (status filters), payouts, reviews, business profile editor with KYC snapshot.
+- Admin portal: marketplace stats, users (role filter + search; superadmin can change roles), vendor approvals (approve / suspend / reject with reason → audit log), listings moderation (activate / pause / archive / feature → audit log), all bookings, compliance dashboard (KYC + Stripe + payouts + disputes + webhook events), audit log viewer.
+- Default super-admin login: `admin@pickrv.com` / `ChangeMe!2026`.
 
 ## Brand: "PickRV Aurora"
 
@@ -188,6 +242,7 @@ GET    /api/admin/compliance/agreements          (admin)
 
 - `Start Backend` — `npm run server:dev` (Express on `:5000`)
 - `Start Frontend` — `npm run expo:dev` (Expo on `:8081`)
+- `Start Web Portal` — `cd web && npx vite --host 0.0.0.0 --port 3000` (vendor/admin web portal, proxies `/api` to `:5000`)
 - Schema migrations: `npm run db:push` (drizzle-kit, force mode for non-destructive sync)
 - Seed: `tsx scripts/seed.ts` — idempotent
 
@@ -197,7 +252,7 @@ GET    /api/admin/compliance/agreements          (admin)
 |---|------|--------|
 | 1 | Foundation: schema, auth, rebrand, seed | **DONE** |
 | 2 | Stripe Connect Express + marketplace compliance + legal | **DONE** |
-| 3 | Web vendor/admin portal (Next.js) | TODO |
+| 3 | Web vendor/admin portal (Vite+React+Tailwind in `web/`) | **DONE** |
 | 4 | Mobile marketplace UI (state picker, category browse, real bookings) | TODO |
 | 5 | Equipment store + per-state print-on-demand merch | TODO |
 | 6 | 50-state launch polish (state landing pages, SEO, regional content) | TODO |

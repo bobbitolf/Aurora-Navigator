@@ -26,6 +26,8 @@ import { registerStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { registerLegalRoutes } from "./routes/legal";
 import { registerComplianceRoutes } from "./routes/compliance";
 import { registerInvoiceRoutes } from "./routes/invoices";
+import { registerVendorPortalRoutes } from "./routes/vendor-portal";
+import { registerAdminPortalRoutes } from "./routes/admin-portal";
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
@@ -436,6 +438,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerInvoiceRoutes(app);
   registerLegalRoutes(app);
   registerComplianceRoutes(app);
+  registerVendorPortalRoutes(app);
+  registerAdminPortalRoutes(app);
 
   /* ------------------------ Health (debug) ----------------------------- */
 
