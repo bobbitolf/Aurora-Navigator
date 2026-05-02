@@ -26,6 +26,7 @@ import {
   vendors,
   listings,
   emailTemplates,
+  platformSettings,
 } from "../shared/schema";
 
 /* ---------------------------- 50 STATES ---------------------------------- */
@@ -212,6 +213,11 @@ const EMAIL_TEMPLATES: Array<{
   { slug: "trip_completed_review_request", name: "Review request after trip", subject: "How was your PickRV trip?", bodyHtml: "<p>Hi {{firstName}},</p><p>Tell us how {{listingTitle}} treated you: <a href=\"{{reviewUrl}}\">leave a review</a>.</p>", variables: ["firstName", "listingTitle", "reviewUrl"] },
   { slug: "vendor_application_received", name: "Vendor application received", subject: "We received your vendor application — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>Your vendor application is in review. We'll be in touch within 2 business days.</p>", variables: ["firstName"] },
   { slug: "vendor_approved", name: "Vendor approved", subject: "Welcome to PickRV — you're approved!", bodyHtml: "<p>Hi {{firstName}},</p><p>Your vendor account is approved. List your first vehicle: <a href=\"{{dashboardUrl}}\">go to dashboard</a>.</p>", variables: ["firstName", "dashboardUrl"] },
+  { slug: "vendor_kyc_required", name: "Vendor KYC required", subject: "Action required: complete Stripe verification — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>To start receiving payouts you need to finish identity verification with Stripe. <a href=\"{{onboardingUrl}}\">Complete onboarding</a>.</p>", variables: ["firstName", "onboardingUrl"] },
+  { slug: "vendor_payout_sent", name: "Vendor payout sent", subject: "Payout sent — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>A payout of <strong>{{amountFormatted}}</strong> has been sent to your bank account. Expected arrival: {{arrivalDate}}.</p>", variables: ["firstName", "amountFormatted", "arrivalDate"] },
+  { slug: "vendor_payout_failed", name: "Vendor payout failed", subject: "Payout failed — action needed", bodyHtml: "<p>Hi {{firstName}},</p><p>Your payout of <strong>{{amountFormatted}}</strong> failed: {{failureReason}}. Please update your bank details in Stripe.</p>", variables: ["firstName", "amountFormatted", "failureReason"] },
+  { slug: "refund_issued", name: "Refund issued", subject: "Refund issued — PickRV.com", bodyHtml: "<p>Hi {{firstName}},</p><p>A refund of <strong>{{amountFormatted}}</strong> for booking {{confirmationCode}} has been issued. Funds typically appear within 5–10 business days.</p>", variables: ["firstName", "amountFormatted", "confirmationCode"] },
+  { slug: "dispute_opened", name: "Dispute opened", subject: "Chargeback dispute opened — action required", bodyHtml: "<p>Hi {{firstName}},</p><p>A customer disputed a charge for booking {{confirmationCode}} (<strong>{{amountFormatted}}</strong>, reason: {{reason}}). Please respond with evidence by {{evidenceDueBy}}.</p>", variables: ["firstName", "confirmationCode", "amountFormatted", "reason", "evidenceDueBy"] },
 ];
 
 /* ----------------------------- SEED -------------------------------------- */
@@ -418,6 +424,24 @@ async function main() {
       .onConflictDoNothing({ target: emailTemplates.slug });
   }
   console.log(`[seed] email templates: upserted ${EMAIL_TEMPLATES.length}`);
+
+  // ----- Platform settings (singleton row)
+  await db
+    .insert(platformSettings)
+    .values({
+      id: "default",
+      defaultCommissionBps: 1500,
+      defaultServiceFeeBps: 1200,
+      payoutSchedule: "weekly",
+      currentTosVersion: "2026-05-01",
+      currentPrivacyVersion: "2026-05-01",
+      currentVendorAgreementVersion: "2026-05-01",
+      supportEmail: "support@pickrv.com",
+      legalEmail: "legal@pickrv.com",
+      brandUrl: "https://pickrv.com",
+    })
+    .onConflictDoNothing({ target: platformSettings.id });
+  console.log("[seed] platform_settings: ensured");
 
   console.log("[seed] done");
 }

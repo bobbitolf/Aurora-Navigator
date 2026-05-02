@@ -19,7 +19,8 @@ The product was rebranded from "Alaska RV Rent" — Alaska is now state code `AK
 - Sessions: `express-session` + `connect-pg-simple` (cookie `pickrv.sid`)
 - Auth: `bcryptjs` (pure JS, no native build), session-based, 4 roles
 - React Query (`@tanstack/react-query`) for server-state on the client
-- Stripe Connect (Foundation Task #2 — not yet wired)
+- Stripe Connect Express (vendor onboarding + destination charges + payouts) — wired in Task #2
+- PDFKit for invoice PDFs, Handlebars for email templates
 
 ## Architecture (current)
 
@@ -28,15 +29,35 @@ shared/
   schema.ts            # Drizzle schema (single source of truth) + zod schemas
 
 server/
-  index.ts             # Express bootstrap (CORS, body, logging, landing+routes)
+  index.ts             # Express bootstrap (CORS, body w/ raw-body capture, logging, landing+routes)
   db.ts                # pg.Pool + drizzle client
   auth.ts              # session middleware, bcrypt hashing, requireAuth/requireRole
   storage.ts           # DbStorage (Drizzle-backed implementation of IStorage)
-  routes.ts            # /api/* endpoints (auth, states, categories, listings, vendors)
+  routes.ts            # mounts /api/* and the marketplace route modules
+  routes/              # marketplace route modules (Task #2)
+    stripe-connect.ts  # vendor Connect Express onboarding + dashboard links
+    payments.ts        # POST /api/bookings/:id/payment-intent
+    stripe-webhook.ts  # POST /api/stripe/webhook (idempotent via webhook_events)
+    invoices.ts        # GET /api/invoices/:id and PDF
+    legal.ts           # legal docs + user/vendor acceptance
+    compliance.ts      # admin compliance dashboard endpoints
+  services/            # marketplace services (Task #2)
+    stripe.ts          # Stripe client (Replit connector + env fallback)
+    email.ts           # Handlebars + Console/SendGrid/Resend providers
+    invoice.ts         # PDFKit A4 invoice generation
+    legal.ts           # frontmatter parser + slug whitelist for shared/legal/*.md
   templates/           # landing-page.html
 
+shared/
+  schema.ts            # Drizzle schema (single source of truth) + zod schemas
+  legal/               # 8 versioned legal markdown docs (Task #2)
+    terms-of-service.md, privacy-policy.md, vendor-agreement.md,
+    refund-policy.md, insurance-disclaimer.md, acceptable-use.md,
+    dmca.md, cookie-policy.md
+
 scripts/
-  seed.ts              # Seeds 50 states, 8 categories, super-admin, AK fleet vendor + 4 listings
+  seed.ts              # Seeds 50 states, 8 categories, super-admin, AK fleet vendor + 4 listings,
+                       # 13 email templates, platform_settings singleton
 
 contexts/
   AuthContext.tsx      # /api/auth/* via React Query (cookie-session); guest mode local
@@ -85,8 +106,16 @@ constants/
 - `messages` — bookingId, fromUserId, toUserId, body, read_at
 - `favorites` — composite PK (userId, listingId)
 
-**Compliance**
+**Compliance & marketplace (Task #2)**
 - `audit_log` — actor user/role, action, entity_type/id, metadata, ip, user_agent
+- `platform_settings` — singleton row: defaultCommissionBps (1500 = 15%), defaultServiceFeeBps, payoutSchedule, current legal versions, support/legal email
+- `vendor_agreements` — append-only audit of every vendor signature on a legal doc (slug+version+ip+ua+timestamp); unique on (vendorId, documentSlug, documentVersion)
+- `webhook_events` — Stripe event log keyed by event.id (idempotency); status pending/received/processed/failed, attempt_count, error_message
+- `refunds` — mirrored Stripe refunds, linked to payment + booking
+- `disputes` — mirrored Stripe disputes/chargebacks, evidence_due_by, outcome
+
+`users` extended: tos_accepted_version/at, privacy_accepted_version/at.
+`vendors` extended: commission_bps_override, payout_schedule, currency, current_agreement_version/signed_at.
 
 Drizzle relations cover users↔vendor↔listings↔bookings↔payments↔reviews. drizzle-zod insert schemas exposed for every table; `registerUserSchema` and `loginSchema` are hand-rolled for input validation.
 
@@ -117,6 +146,34 @@ GET    /api/listings/:id
 
 GET    /api/vendors/me         (requires session)
 GET    /api/health
+
+# Stripe Connect & marketplace (Task #2)
+GET    /api/stripe/config              { configured, publishableKey }
+GET    /api/vendors/me/stripe/status   (vendor) DB-backed KYC snapshot
+POST   /api/vendors/me/stripe/onboarding-link    (vendor) → Stripe Express AccountLink
+POST   /api/vendors/me/stripe/dashboard-link     (vendor) → Express dashboard SSO link
+POST   /api/bookings/:id/payment-intent          (customer) → PI w/ application_fee + transfer_data.destination + on_behalf_of
+POST   /api/stripe/webhook                       (Stripe) idempotent via webhook_events.id
+
+GET    /api/invoices/mine                        (customer) list
+GET    /api/invoices/:id                         (customer/vendor/admin)
+GET    /api/invoices/:id/pdf                     (PDF stream)
+GET    /api/bookings/:id/invoice
+
+GET    /api/legal                                public list
+GET    /api/legal/:slug                          public read (slug whitelisted to [a-z0-9-]+)
+GET    /api/legal-versions/current               currently published TOS/Privacy/Vendor Agreement versions
+POST   /api/users/me/accept-terms                stamp tos/privacy version on user
+POST   /api/vendors/me/agreements                (vendor) sign legal doc; recorded with ip+ua
+GET    /api/vendors/me/agreements                (vendor) list
+
+GET    /api/admin/compliance/summary             (admin) KYC + open disputes + failed webhooks
+GET    /api/admin/compliance/vendors             (admin) per-vendor KYC + agreement status
+GET    /api/admin/compliance/disputes            (admin)
+GET    /api/admin/compliance/payouts             (admin)
+GET    /api/admin/compliance/refunds             (admin)
+GET    /api/admin/compliance/webhook-events      (admin)
+GET    /api/admin/compliance/agreements          (admin)
 ```
 
 ## Brand: "PickRV Aurora"
@@ -139,7 +196,7 @@ GET    /api/health
 | # | Task | Status |
 |---|------|--------|
 | 1 | Foundation: schema, auth, rebrand, seed | **DONE** |
-| 2 | Stripe Connect (vendor onboarding + booking checkout + payouts) | TODO |
+| 2 | Stripe Connect Express + marketplace compliance + legal | **DONE** |
 | 3 | Web vendor/admin portal (Next.js) | TODO |
 | 4 | Mobile marketplace UI (state picker, category browse, real bookings) | TODO |
 | 5 | Equipment store + per-state print-on-demand merch | TODO |
@@ -156,3 +213,9 @@ The original Alaska RV Rent screens — Routes (6 highways), Parks/Campgrounds (
 - Session middleware mounted **inside** `registerRoutes` — runs after the landing-page middleware (which calls `next()` for `/api`), so `/api/*` get sessions while `/` and `/manifest` stay session-free
 - `gen_random_uuid()` requires the `pgcrypto` extension; the seed script creates it
 - React Query client uses `credentials: "include"` so the session cookie is sent on every request (including `expo/fetch` on native)
+- **Money is integer cents everywhere** (`_cents` suffix in seed data); commissions in basis points (1500 = 15%)
+- **Stripe Connect destination charges**: PaymentIntent uses `application_fee_amount` + `transfer_data.destination` + `on_behalf_of` so the customer is charged on PickRV's account and Stripe automatically routes (amount − fee) to the vendor's Express account; idempotency key `booking-pi-{bookingId}` so retries don't double-charge
+- **Webhook integrity**: `express.json` is configured with a `verify` hook that captures the raw body Buffer onto `req.rawBody`. The Stripe webhook handler uses that buffer for `stripe.webhooks.constructEvent(rawBody, sig, secret)` — required because JSON parsing destroys signature integrity. Each event is recorded in `webhook_events` keyed by Stripe `event.id` so retries are no-ops
+- **Stripe credentials** are resolved via the Replit Stripe connector first (token + REPLIT_CONNECTORS_HOSTNAME), then fall back to `STRIPE_SECRET_KEY`/`STRIPE_PUBLISHABLE_KEY`/`STRIPE_WEBHOOK_SECRET` env vars; `STRIPE_WEBHOOK_SECRET` always needs to be set explicitly because the connector does not provide it
+- **Path-traversal hardening**: legal slug param is whitelisted to `^[a-z0-9-]+$` before reading `shared/legal/<slug>.md`
+- Legal markdown files use a small frontmatter (`title`, `version`, `effectiveDate`, `summary`) parsed in `server/services/legal.ts` (no extra dependency)

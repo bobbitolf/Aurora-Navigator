@@ -20,6 +20,12 @@ import {
   requireAuth,
   requireRole,
 } from "./auth";
+import { registerStripeConnectRoutes } from "./routes/stripe-connect";
+import { registerPaymentRoutes } from "./routes/payments";
+import { registerStripeWebhookRoutes } from "./routes/stripe-webhook";
+import { registerLegalRoutes } from "./routes/legal";
+import { registerComplianceRoutes } from "./routes/compliance";
+import { registerInvoiceRoutes } from "./routes/invoices";
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
@@ -421,6 +427,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       handleError(res, err);
     }
   });
+
+  /* ------------------- Stripe Connect & marketplace -------------------- */
+
+  registerStripeConnectRoutes(app);
+  registerPaymentRoutes(app);
+  registerStripeWebhookRoutes(app);
+  registerInvoiceRoutes(app);
+  registerLegalRoutes(app);
+  registerComplianceRoutes(app);
 
   /* ------------------------ Health (debug) ----------------------------- */
 

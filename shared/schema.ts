@@ -103,6 +103,10 @@ export const users = pgTable(
     notificationsEnabled: boolean("notifications_enabled").notNull().default(true),
     useMetric: boolean("use_metric").notNull().default(false),
     emailVerifiedAt: timestamp("email_verified_at"),
+    tosAcceptedVersion: varchar("tos_accepted_version", { length: 32 }),
+    tosAcceptedAt: timestamp("tos_accepted_at"),
+    privacyAcceptedVersion: varchar("privacy_accepted_version", { length: 32 }),
+    privacyAcceptedAt: timestamp("privacy_accepted_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -215,6 +219,13 @@ export const vendors = pgTable(
     reviewCount: integer("review_count").notNull().default(0),
     listingsCount: integer("listings_count").notNull().default(0),
     isSystemVendor: boolean("is_system_vendor").notNull().default(false),
+    // Optional per-vendor commission override (in basis points; 1500 = 15.00%).
+    // Falls back to platform_settings.defaultCommissionBps when null.
+    commissionBpsOverride: integer("commission_bps_override"),
+    payoutSchedule: text("payout_schedule").notNull().default("weekly"),
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    currentAgreementVersion: varchar("current_agreement_version", { length: 32 }),
+    currentAgreementSignedAt: timestamp("current_agreement_signed_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -621,6 +632,140 @@ export const auditLog = pgTable(
 );
 
 /* ============================================================================
+ * PLATFORM SETTINGS — singleton row, commission/fee policy
+ * ========================================================================== */
+
+export const platformSettings = pgTable("platform_settings", {
+  id: varchar("id").primaryKey().default("default"),
+  // Commission & fees in basis points (1 bp = 0.01%; 1500 = 15%)
+  defaultCommissionBps: integer("default_commission_bps").notNull().default(1500),
+  defaultServiceFeeBps: integer("default_service_fee_bps").notNull().default(1200),
+  payoutSchedule: text("payout_schedule").notNull().default("weekly"),
+  currentTosVersion: varchar("current_tos_version", { length: 32 }).notNull().default("2026-05-01"),
+  currentPrivacyVersion: varchar("current_privacy_version", { length: 32 }).notNull().default("2026-05-01"),
+  currentVendorAgreementVersion: varchar("current_vendor_agreement_version", { length: 32 }).notNull().default("2026-05-01"),
+  supportEmail: text("support_email").notNull().default("support@pickrv.com"),
+  legalEmail: text("legal_email").notNull().default("legal@pickrv.com"),
+  brandUrl: text("brand_url").notNull().default("https://pickrv.com"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/* ============================================================================
+ * VENDOR AGREEMENTS — signed legal documents (TOS, Vendor Agreement, etc.)
+ * ========================================================================== */
+
+export const vendorAgreements = pgTable(
+  "vendor_agreements",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    vendorId: varchar("vendor_id")
+      .notNull()
+      .references(() => vendors.id, { onDelete: "cascade" }),
+    signedByUserId: varchar("signed_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    documentSlug: varchar("document_slug", { length: 64 }).notNull(),
+    documentVersion: varchar("document_version", { length: 32 }).notNull(),
+    signedAt: timestamp("signed_at").notNull().defaultNow(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+  },
+  (t) => ({
+    vendorIdx: index("vendor_agreements_vendor_idx").on(t.vendorId),
+    uniq: uniqueIndex("vendor_agreements_vendor_doc_version_idx").on(
+      t.vendorId,
+      t.documentSlug,
+      t.documentVersion,
+    ),
+  }),
+);
+
+/* ============================================================================
+ * WEBHOOK EVENTS — Stripe webhook idempotency log
+ * ========================================================================== */
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: varchar("id", { length: 128 }).primaryKey(), // Stripe event.id
+    source: varchar("source", { length: 32 }).notNull().default("stripe"),
+    type: text("type").notNull(),
+    payload: jsonb("payload"),
+    receivedAt: timestamp("received_at").notNull().defaultNow(),
+    processedAt: timestamp("processed_at"),
+    status: varchar("status", { length: 32 }).notNull().default("received"),
+    errorMessage: text("error_message"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+  },
+  (t) => ({
+    typeIdx: index("webhook_events_type_idx").on(t.type),
+    statusIdx: index("webhook_events_status_idx").on(t.status),
+    receivedIdx: index("webhook_events_received_idx").on(t.receivedAt),
+  }),
+);
+
+/* ============================================================================
+ * REFUNDS — full + partial refunds tied to payments
+ * ========================================================================== */
+
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    paymentId: varchar("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "cascade" }),
+    bookingId: varchar("booking_id")
+      .notNull()
+      .references(() => bookings.id),
+    stripeRefundId: text("stripe_refund_id").unique(),
+    amount: integer("amount_cents").notNull(),
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    status: varchar("status", { length: 32 }).notNull().default("pending"),
+    reason: text("reason"),
+    initiatedByUserId: varchar("initiated_by_user_id").references(() => users.id),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    completedAt: timestamp("completed_at"),
+  },
+  (t) => ({
+    paymentIdx: index("refunds_payment_idx").on(t.paymentId),
+    bookingIdx: index("refunds_booking_idx").on(t.bookingId),
+    statusIdx: index("refunds_status_idx").on(t.status),
+  }),
+);
+
+/* ============================================================================
+ * DISPUTES — chargebacks
+ * ========================================================================== */
+
+export const disputes = pgTable(
+  "disputes",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    paymentId: varchar("payment_id").references(() => payments.id),
+    bookingId: varchar("booking_id").references(() => bookings.id),
+    vendorId: varchar("vendor_id").references(() => vendors.id),
+    stripeDisputeId: text("stripe_dispute_id").notNull().unique(),
+    amount: integer("amount_cents").notNull(),
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    reason: text("reason"),
+    status: varchar("status", { length: 32 }).notNull().default("warning_needs_response"),
+    evidenceDueBy: timestamp("evidence_due_by"),
+    evidenceSubmittedAt: timestamp("evidence_submitted_at"),
+    resolvedAt: timestamp("resolved_at"),
+    outcome: text("outcome"),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    vendorIdx: index("disputes_vendor_idx").on(t.vendorId),
+    statusIdx: index("disputes_status_idx").on(t.status),
+    bookingIdx: index("disputes_booking_idx").on(t.bookingId),
+  }),
+);
+
+/* ============================================================================
  * RELATIONS
  * ========================================================================== */
 
@@ -775,9 +920,23 @@ export type InsertInvoice = typeof invoices.$inferInsert;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
 export type InsertEmailTemplate = typeof emailTemplates.$inferInsert;
 
+export type PlatformSettings = typeof platformSettings.$inferSelect;
+export type VendorAgreement = typeof vendorAgreements.$inferSelect;
+export type InsertVendorAgreement = typeof vendorAgreements.$inferInsert;
+export type WebhookEvent = typeof webhookEvents.$inferSelect;
+export type InsertWebhookEvent = typeof webhookEvents.$inferInsert;
+export type Refund = typeof refunds.$inferSelect;
+export type InsertRefund = typeof refunds.$inferInsert;
+export type Dispute = typeof disputes.$inferSelect;
+export type InsertDispute = typeof disputes.$inferInsert;
+
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type BookingStatus = (typeof bookingStatusEnum.enumValues)[number];
 export type ListingStatus = (typeof listingStatusEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
+export type KycStatus = (typeof kycStatusEnum.enumValues)[number];
+export type VendorStatus = (typeof vendorStatusEnum.enumValues)[number];
+export type PaymentStatus = (typeof paymentStatusEnum.enumValues)[number];
+export type PayoutStatus = (typeof payoutStatusEnum.enumValues)[number];
 
 export type PublicUser = Omit<User, "passwordHash">;
