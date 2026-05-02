@@ -1,0 +1,7 @@
+{
+  "name": "@pickrv/shared",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Cross-artifact shared modules (design tokens, etc). Type-tagged as ESM so Node and Vite import design-tokens.js without a parse-mode warning."
+}
