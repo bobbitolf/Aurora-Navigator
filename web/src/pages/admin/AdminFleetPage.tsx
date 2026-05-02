@@ -229,47 +229,38 @@ export function AdminFleetPage() {
 
   const bulkImport = useMutation({
     mutationFn: async (input: { contractId: string; csv: string }) => {
-      const rows = parseCsv(input.csv);
-      const failures: { row: number; reason: string }[] = [];
-      let created = 0;
-      // Sequential to keep error ordering predictable; volume is low (admin
-      // operation, dozens to a few hundred rows max).
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        try {
-          await api.post("/api/admin/fleet/assets", {
-            contractId: input.contractId,
-            assetCode: row.assetCode,
-            vin: row.vin || null,
-            year: row.year ? Number(row.year) : null,
-            make: row.make || null,
-            model: row.model || null,
-            categoryId: row.categoryId || null,
-            currentStateCode: row.currentStateCode || null,
-            currentCity: row.currentCity || null,
-            pricePerDayCents: row.pricePerDayCents
-              ? Number(row.pricePerDayCents)
-              : null,
-          });
-          created++;
-        } catch (err) {
-          failures.push({
-            row: i + 2, // +2 = 1-based + header row
-            reason: (err as Error).message ?? "unknown error",
-          });
-        }
-      }
-      return { created, failures };
+      const rows = parseCsv(input.csv).map((row) => ({
+        contractId: input.contractId,
+        assetCode: row.assetCode,
+        vin: row.vin || null,
+        year: row.year ? Number(row.year) : null,
+        make: row.make || null,
+        model: row.model || null,
+        categoryId: row.categoryId || null,
+        currentStateCode: row.currentStateCode || null,
+        currentCity: row.currentCity || null,
+        pricePerDayCents: row.pricePerDayCents
+          ? Number(row.pricePerDayCents)
+          : null,
+      }));
+      // Single transactional batch — server enforces the >5% error
+      // threshold and rolls back the whole batch on breach.
+      return api.post<{
+        inserted: number;
+        attempted: number;
+        errors: { index: number; message: string }[];
+      }>("/api/admin/fleet/assets/bulk", { rows });
     },
     onSuccess: (data) => {
       refreshAssets();
       setBulk(BULK_NONE);
       setActionMsg(
-        data.failures.length === 0
-          ? `Imported ${data.created} asset(s).`
-          : `Imported ${data.created} asset(s); ${data.failures.length} failed (rows: ${data.failures
-              .map((f) => f.row)
-              .join(", ")}).`,
+        data.errors.length === 0
+          ? `Imported ${data.inserted}/${data.attempted} asset(s).`
+          : `Imported ${data.inserted}/${data.attempted}; ${data.errors.length} row(s) failed (indexes: ${data.errors
+              .slice(0, 10)
+              .map((e) => e.index)
+              .join(", ")}${data.errors.length > 10 ? "…" : ""}).`,
       );
     },
   });

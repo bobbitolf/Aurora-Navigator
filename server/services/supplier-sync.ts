@@ -1,23 +1,19 @@
 /**
  * Supplier sync worker.
  *
- * Two responsibilities:
- *   1. Periodic inventory pulls — every supplier with `status = 'active'`
- *      runs `fetchInventory` on its configured cadence and the result is
- *      upserted into `listings` (creating the supplier-owned vendor row on
- *      first import).
- *   2. Async job processing — the `supplier_sync_jobs` table is a durable
- *      queue for booking_create / booking_cancel pushes triggered by the
- *      payments flow. Jobs are claimed with row-level locking so only one
- *      worker instance processes a given job, retried up to `maxAttempts`
- *      times with exponential backoff, and tagged with an idempotency key
- *      so adapter calls are replay-safe.
- *
- * Started from `server/index.ts` after the HTTP server boots. The worker is
- * intentionally kept in-process — moving it to a separate Replit deployment
- * is a future-proofing concern, not a launch blocker.
+ * Three responsibilities:
+ *   1. Periodic inventory pulls (default hourly per supplier) — runs
+ *      `fetchInventory` on every active supplier and upserts the result
+ *      into `listings`.
+ *   2. Periodic availability sync (default 5-minute per supplier) — runs
+ *      `fetchAvailability` for adapters that implement it, then writes
+ *      blocked windows into the `availability` table.
+ *   3. Async job processing — durable queue (`supplier_sync_jobs`) for
+ *      booking_create / booking_cancel pushes triggered by the payments
+ *      flow. Jobs are claimed with row-level locking, retried with
+ *      exponential backoff, and tagged with an idempotency key.
  */
-import { and, eq, lte, or, sql as dsql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, or, sql as dsql } from "drizzle-orm";
 import { db } from "../db";
 import {
   supplierIntegrations,
@@ -29,6 +25,7 @@ import {
   users,
   vehicleCategories,
   states,
+  availability,
   type SupplierIntegration,
   type SupplierJobKind,
 } from "@shared/schema";
@@ -63,12 +60,163 @@ export function stopSupplierSyncWorker() {
 
 async function tick() {
   try {
-    await Promise.all([runDueInventoryPulls(), processQueuedJobs()]);
+    await Promise.all([
+      runDueInventoryPulls(),
+      runDueAvailabilitySync(),
+      processQueuedJobs(),
+    ]);
   } catch (err) {
     console.error("[supplier-sync] tick error", err);
   } finally {
     if (started) timer = setTimeout(tick, TICK_INTERVAL_MS);
   }
+}
+
+/* ============================================================================
+ * Availability sync — runs per supplier on its own cadence
+ *   (supplier.availabilitySyncIntervalSeconds, default 300s).
+ *
+ * The `supplier_integrations` table tracks one `nextRunAt` (used for
+ * inventory). We track availability cadence in-memory; on worker restart
+ * the first tick will run availability for every eligible supplier and
+ * then settle into the configured cadence. That is acceptable — running
+ * an extra availability pull on boot is cheap and self-corrects after
+ * one tick.
+ * ========================================================================== */
+
+const lastAvailabilityRunBySupplier = new Map<string, number>();
+
+async function runDueAvailabilitySync() {
+  const now = Date.now();
+  const eligible = await db
+    .select()
+    .from(supplierIntegrations)
+    .where(
+      and(
+        eq(supplierIntegrations.status, "active"),
+        eq(supplierIntegrations.supportsRealTimeAvailability, true),
+      ),
+    );
+
+  for (const supplier of eligible) {
+    const adapter = getSupplierAdapter(supplier.adapterType);
+    if (!adapter.fetchAvailability) continue;
+
+    const last = lastAvailabilityRunBySupplier.get(supplier.id) ?? 0;
+    const intervalMs =
+      Math.max(60, supplier.availabilitySyncIntervalSeconds) * 1000;
+    if (now - last < intervalMs) continue;
+
+    // Reserve the slot BEFORE running so a long-running fetch doesn't
+    // double-trigger on the next 30s tick.
+    lastAvailabilityRunBySupplier.set(supplier.id, now);
+
+    try {
+      await runAvailabilitySync(supplier);
+    } catch (err) {
+      console.error(
+        `[supplier-sync] availability sync failed for ${supplier.externalSource}:`,
+        err,
+      );
+    }
+  }
+}
+
+async function runAvailabilitySync(supplier: SupplierIntegration) {
+  const adapter = getSupplierAdapter(supplier.adapterType);
+  if (!adapter.fetchAvailability) return;
+
+  // Pull the active listings for this supplier — these are the only
+  // listings whose availability we need to refresh.
+  const supplierListings = await db
+    .select({
+      id: listings.id,
+      externalId: listings.externalId,
+    })
+    .from(listings)
+    .where(
+      and(
+        eq(listings.externalSource, supplier.externalSource),
+        eq(listings.status, "active"),
+      ),
+    );
+
+  if (supplierListings.length === 0) return;
+
+  const externalIds = supplierListings
+    .map((l) => l.externalId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (externalIds.length === 0) return;
+
+  const ctx: SupplierAdapterContext = {
+    supplier,
+    credentials: resolveCredentials(supplier.credentialsRef),
+  };
+
+  const windows = await adapter.fetchAvailability(ctx, externalIds);
+
+  // Map externalId -> internal listing id for quick lookup.
+  const listingByExternalId = new Map(
+    supplierListings.map((l) => [l.externalId ?? "", l.id]),
+  );
+
+  // Group windows by internal listing id so each listing gets a single
+  // delete + insert pass inside the transaction.
+  const byListing = new Map<string, { startDate: Date; endDate: Date }[]>();
+  for (const w of windows) {
+    const listingId = listingByExternalId.get(w.externalId);
+    if (!listingId) continue; // stale / unknown listing, ignore
+    const start = new Date(w.blockedFrom);
+    const end = new Date(w.blockedTo);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
+    if (end < start) continue;
+    const arr = byListing.get(listingId) ?? [];
+    arr.push({ startDate: start, endDate: end });
+    byListing.set(listingId, arr);
+  }
+
+  if (byListing.size === 0) return;
+
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+
+  // One transaction: replace future blocked windows with the freshly
+  // pulled snapshot. We delete by (listingId, isBlocked, endDate >= today)
+  // so historical blocks (used by reporting) are preserved.
+  await db.transaction(async (tx) => {
+    const listingIds = Array.from(byListing.keys());
+    await tx
+      .delete(availability)
+      .where(
+        and(
+          inArray(availability.listingId, listingIds),
+          eq(availability.isBlocked, true),
+          gte(availability.endDate, today),
+        ),
+      );
+
+    const rows: {
+      listingId: string;
+      startDate: Date;
+      endDate: Date;
+      isBlocked: boolean;
+      note: string;
+    }[] = [];
+    for (const [listingId, ranges] of byListing) {
+      for (const r of ranges) {
+        rows.push({
+          listingId,
+          startDate: r.startDate,
+          endDate: r.endDate,
+          isBlocked: true,
+          note: `supplier:${supplier.externalSource}`,
+        });
+      }
+    }
+    if (rows.length > 0) {
+      await tx.insert(availability).values(rows);
+    }
+  });
 }
 
 /* ============================================================================
@@ -531,16 +679,16 @@ async function executeJob(
   }
 
   if (kind === "availability") {
-    // Adapters opt in via fetchAvailability. We log a warning when a job
-    // is queued for a supplier whose adapter doesn't implement it instead
-    // of silently succeeding, so misconfiguration is visible.
+    // On-demand availability run (e.g. admin-triggered) — delegates to
+    // the same code path the periodic scheduler uses.
     const adapter = getSupplierAdapter(supplier.adapterType);
     if (!adapter.fetchAvailability) {
       console.warn(
         `[supplier-sync] availability job ${jobId} skipped — adapter ${supplier.adapterType} has no fetchAvailability`,
       );
+      return;
     }
-    // Not yet wired through to a live availability table — placeholder.
+    await runAvailabilitySync(supplier);
   }
 }
 
