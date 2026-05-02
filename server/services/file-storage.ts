@@ -2,11 +2,13 @@
  * Local file storage for generated marketplace artifacts (invoice PDFs,
  * commission statements, refund credit notes, etc.).
  *
- * Files are written to `uploads/<bucket>/<id>.pdf` and served by the
- * Express static handler mounted at `/uploads` in `server/index.ts`. The
- * returned URL is a site-relative path that callers persist into the DB
- * (e.g. `invoices.pdf_url`). Swap this module for an S3/Cloud Storage
- * adapter later without touching call sites.
+ * Files are written to `uploads/<bucket>/<id>.pdf`. The returned URL is
+ * an opaque, site-relative storage handle that callers persist into the
+ * DB (e.g. `invoices.pdf_url`). The `uploads/` directory is *not*
+ * exposed as public static — files are served only through authorized
+ * API routes that call `resolveStoredPdfPath()` + `res.sendFile()` after
+ * access checks. Swap this module for an S3/Cloud Storage adapter later
+ * without touching call sites.
  */
 import { promises as fs } from "fs";
 import path from "path";

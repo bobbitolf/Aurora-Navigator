@@ -16,6 +16,8 @@ import {
 import { getStripeClient, getStripeWebhookSecret } from "../services/stripe";
 import { sendEmail } from "../services/email";
 import { storage } from "../storage";
+import { generateInvoicePDF } from "../services/invoice";
+import { savePdf } from "../services/file-storage";
 
 /**
  * Process a single Stripe event. Idempotent — caller must ensure the event
@@ -438,20 +440,66 @@ async function issueInvoiceForBooking(bookingId: string): Promise<void> {
     });
   }
 
-  await db.insert(invoices).values({
-    bookingId: booking.id,
-    customerId: booking.customerId,
-    vendorId: booking.vendorId,
-    invoiceNumber: number,
-    status: "paid",
-    subtotal: booking.subtotal,
-    taxes: booking.taxes,
-    fees: booking.serviceFee + booking.cleaningFee,
-    total: booking.totalPrice,
-    lineItems,
-    issuedAt: new Date(),
-    paidAt: new Date(),
-  });
+  // `invoices.booking_id` carries a UNIQUE constraint, so concurrent
+  // webhook retries for the same booking race-safely converge: the loser
+  // gets an empty `.returning()` and we re-select to recover the winner.
+  const [insertedRow] = await db
+    .insert(invoices)
+    .values({
+      bookingId: booking.id,
+      customerId: booking.customerId,
+      vendorId: booking.vendorId,
+      invoiceNumber: number,
+      status: "paid",
+      subtotal: booking.subtotal,
+      taxes: booking.taxes,
+      fees: booking.serviceFee + booking.cleaningFee,
+      total: booking.totalPrice,
+      lineItems,
+      issuedAt: new Date(),
+      paidAt: new Date(),
+    })
+    .onConflictDoNothing({ target: invoices.bookingId })
+    .returning();
+  let insertedInvoice = insertedRow;
+  if (!insertedInvoice) {
+    const [winner] = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.bookingId, booking.id))
+      .limit(1);
+    if (!winner) return; // Should never happen — gives up safely.
+    insertedInvoice = winner;
+  }
+
+  // Render & persist the immutable PDF, then write the URL back into the
+  // invoice row. We do this after the insert so the invoice itself is
+  // durable even if PDF generation transiently fails — the on-demand PDF
+  // route will regenerate and backfill `pdf_url` on next access.
+  try {
+    const vendor = await storage.getVendorById(booking.vendorId);
+    const customer = await storage.getUserById(booking.customerId);
+    const pdf = await generateInvoicePDF({
+      invoice: insertedInvoice,
+      booking,
+      vendor: vendor ?? null,
+      customer: customer ?? null,
+    });
+    const pdfUrl = await savePdf({
+      bucket: "invoices",
+      id: insertedInvoice.id,
+      data: pdf,
+    });
+    await db
+      .update(invoices)
+      .set({ pdfUrl })
+      .where(eq(invoices.id, insertedInvoice.id));
+  } catch (err) {
+    console.error(
+      `[stripe-webhook] invoice ${insertedInvoice.id} PDF persistence failed:`,
+      (err as Error).message,
+    );
+  }
 }
 
 export function registerStripeWebhookRoutes(app: Express) {
@@ -494,13 +542,18 @@ export function registerStripeWebhookRoutes(app: Express) {
 
     // Insert (or bump attempt) BEFORE processing so duplicates from retries collide.
     if (!existing) {
+      // Round-trip through JSON so we hand drizzle a plain serializable
+      // object rather than the Stripe.Event class instance — keeps the
+      // jsonb column free of unsound casts and matches what would be
+      // re-hydrated on read.
+      const serializedPayload = JSON.parse(JSON.stringify(event)) as Record<string, unknown>;
       await db
         .insert(webhookEvents)
         .values({
           id: event.id,
           source: "stripe",
           type: event.type,
-          payload: event as unknown as Record<string, unknown>,
+          payload: serializedPayload,
           status: "received",
           attemptCount: 1,
         })

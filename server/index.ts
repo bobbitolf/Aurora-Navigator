@@ -199,9 +199,12 @@ function configureExpoAndLanding(app: express.Application) {
   });
 
   app.use("/assets", express.static(path.resolve(process.cwd(), "assets")));
-  // Stored marketplace artifacts (invoice PDFs, statements, credit notes).
-  // URLs persisted in the DB (e.g. `invoices.pdf_url`) point at this mount.
-  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  // NOTE: `uploads/` (invoices, commission statements, refund credit notes)
+  // is *intentionally* NOT mounted as public static. These are sensitive
+  // financial PDFs containing PII. The site-relative URLs we persist into
+  // `invoices.pdf_url` etc. are opaque storage handles — files are only
+  // served through authorized API routes (e.g. `GET /api/invoices/:id/pdf`)
+  // which call `resolveStoredPdfPath()` + `res.sendFile()` after access checks.
   app.use(express.static(path.resolve(process.cwd(), "server/public")));
   app.use(express.static(path.resolve(process.cwd(), "static-build")));
 

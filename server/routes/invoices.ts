@@ -15,6 +15,7 @@ import {
   generateCommissionStatementPDF,
   generateRefundCreditNotePDF,
 } from "../services/invoice";
+import { savePdf, resolveStoredPdfPath } from "../services/file-storage";
 import { resolveCommissionBps, getPlatformSettings } from "../services/marketplace";
 
 function handleError(res: Response, err: unknown) {
@@ -91,6 +92,20 @@ export function registerInvoiceRoutes(app: Express) {
         return res.status(result.error.status).json({ message: result.error.message });
       }
       const invoice = result.invoice;
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `inline; filename="${invoice.invoiceNumber}.pdf"`,
+      );
+
+      // Prefer the durable copy persisted at issuance time. Fall back to
+      // on-demand generation (and backfill `pdf_url`) for invoices issued
+      // before persistence was introduced or whose stored file was lost.
+      const storedPath = await resolveStoredPdfPath(invoice.pdfUrl);
+      if (storedPath) {
+        return res.sendFile(storedPath);
+      }
+
       const [booking] = await db
         .select()
         .from(bookings)
@@ -104,11 +119,22 @@ export function registerInvoiceRoutes(app: Express) {
         vendor: vendor ?? null,
         customer: customer ?? null,
       });
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${invoice.invoiceNumber}.pdf"`,
-      );
+      try {
+        const pdfUrl = await savePdf({
+          bucket: "invoices",
+          id: invoice.id,
+          data: pdf,
+        });
+        await db
+          .update(invoices)
+          .set({ pdfUrl })
+          .where(eq(invoices.id, invoice.id));
+      } catch (err) {
+        console.warn(
+          `[invoices] backfill of pdf_url for ${invoice.id} failed:`,
+          (err as Error).message,
+        );
+      }
       res.send(pdf);
     } catch (err) {
       handleError(res, err);
