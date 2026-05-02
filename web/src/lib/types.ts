@@ -38,6 +38,112 @@ export type KycStatus =
   | "verified"
   | "rejected";
 
+export type VendorTier = "self_service" | "api_partner" | "pickrv_owned";
+
+export type SupplierAdapterType =
+  | "generic_feed"
+  | "cruise_america"
+  | "el_monte"
+  | "outdoorsy"
+  | "rvshare";
+
+export type SupplierStatus = "active" | "paused" | "errored" | "disabled";
+
+export type SupplierJobStatus = "pending" | "running" | "succeeded" | "failed";
+
+export type FleetContractStatus =
+  | "negotiating"
+  | "active"
+  | "expired"
+  | "terminated";
+
+export type FleetAssetStatus =
+  | "available"
+  | "rented"
+  | "maintenance"
+  | "out_of_service";
+
+export interface SupplierIntegration {
+  id: string;
+  externalSource: string;
+  name: string;
+  adapterType: SupplierAdapterType;
+  status: SupplierStatus;
+  vendorId: string | null;
+  baseUrl: string | null;
+  credentialsRef: string | null;
+  config: Record<string, unknown>;
+  inventorySyncIntervalSeconds: number;
+  availabilitySyncIntervalSeconds: number;
+  supportsRealTimeAvailability: boolean;
+  supportsBookingPush: boolean;
+  lastSyncStartedAt: string | null;
+  lastSyncFinishedAt: string | null;
+  lastSyncStatus: string | null;
+  lastError: string | null;
+  nextRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierSyncLogRow {
+  id: string;
+  supplierId: string;
+  kind: "inventory" | "availability" | "booking_create" | "booking_cancel";
+  startedAt: string;
+  finishedAt: string | null;
+  status: SupplierJobStatus;
+  listingsSeen: number;
+  listingsCreated: number;
+  listingsUpdated: number;
+  listingsSkipped: number;
+  errorCount: number;
+  errors: Array<{ externalId?: string; message: string }>;
+}
+
+export interface FleetContract {
+  id: string;
+  contractCode: string;
+  supplierLegalName: string;
+  description: string | null;
+  vehicleCount: number;
+  contractStart: string | null;
+  contractEnd: string | null;
+  documentUrl: string | null;
+  termsSummary: string | null;
+  status: FleetContractStatus;
+  minDailyRateCents: number | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FleetAsset {
+  id: string;
+  contractId: string;
+  assetCode: string;
+  vin: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  categoryId: string | null;
+  currentStateCode: string | null;
+  currentCity: string | null;
+  homeBaseAddress: string | null;
+  pricePerDayCents: number | null;
+  photos: string[];
+  status: FleetAssetStatus;
+  listingId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FleetStats {
+  contracts: { total: number; active: number; negotiating: number };
+  assets: { total: number; available: number; rented: number; maintenance: number };
+}
+
 export interface Vendor {
   id: string;
   userId: string;
@@ -57,6 +163,7 @@ export interface Vendor {
   postalCode: string | null;
   status: VendorStatus;
   isSystemVendor: boolean;
+  tier?: VendorTier;
   rating: string | null;
   reviewCount: number;
   listingsCount: number;
@@ -196,6 +303,7 @@ export interface AdminVendorRow {
   contactEmail: string | null;
   contactPhone: string | null;
   isSystemVendor: boolean;
+  tier?: VendorTier;
   createdAt: string;
   kycStatus: KycStatus | null;
   chargesEnabled: boolean | null;

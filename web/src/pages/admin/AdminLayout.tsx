@@ -6,6 +6,8 @@ import {
   CalendarRange,
   ShieldCheck,
   ScrollText,
+  Plug,
+  Truck,
 } from "lucide-react";
 import { PortalShell, type NavItem } from "@/components/PortalShell";
 import { Badge } from "@/components/ui";
@@ -26,6 +28,8 @@ const NAV: NavItem[] = [
     label: "Bookings",
     icon: <CalendarRange size={18} />,
   },
+  { to: "/admin/suppliers", label: "Suppliers", icon: <Plug size={18} /> },
+  { to: "/admin/fleet", label: "Fleet", icon: <Truck size={18} /> },
   {
     to: "/admin/compliance",
     label: "Compliance",

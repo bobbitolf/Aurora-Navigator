@@ -101,31 +101,44 @@ export function registerPaymentRoutes(app: Express) {
           .limit(1);
         if (!vendor) return res.status(404).json({ message: "Vendor not found" });
 
+        // tier === 'pickrv_owned' means the vehicle is operated by PickRV
+        // itself — there is no third-party payee, so we skip both the
+        // Stripe Connect KYC gate and the vendor-agreement compliance gate
+        // (those requirements only exist to protect external operators and
+        // their customers). The commission resolver also short-circuits to 0
+        // for this tier so 100% of the charge lands in PickRV's main account.
+        const isPickRvOwned = vendor.tier === "pickrv_owned";
+
         const [kyc] = await db
           .select()
           .from(vendorKyc)
           .where(eq(vendorKyc.vendorId, vendor.id))
           .limit(1);
-        if (!kyc?.stripeAccountId || !kyc.stripeChargesEnabled) {
-          return res.status(409).json({
-            message:
-              "Vendor has not completed Stripe Connect onboarding. Payments cannot be split until KYC is verified.",
-            kycStatus: kyc?.status ?? "not_started",
-          });
+        if (!isPickRvOwned) {
+          if (!kyc?.stripeAccountId || !kyc.stripeChargesEnabled) {
+            return res.status(409).json({
+              message:
+                "Vendor has not completed Stripe Connect onboarding. Payments cannot be split until KYC is verified.",
+              kycStatus: kyc?.status ?? "not_started",
+            });
+          }
         }
 
         // Compliance gate: vendor must have signed every currently-required
         // legal document at the published version (vendor-agreement, TOS,
         // privacy, refund, insurance, acceptable-use). Defence-in-depth via
         // both `platform_settings.requiredVendorLegalDocs` and the
-        // append-only `vendor_agreements` audit table.
+        // append-only `vendor_agreements` audit table. PickRV-owned vehicles
+        // don't have a counterparty to sign these against PickRV itself.
         const settings = await getPlatformSettings();
-        const compliance = await checkVendorLegalCompliance(vendor.id, settings);
-        if (!compliance.ok) {
-          return res.status(412).json({
-            message: compliance.message,
-            missing: compliance.missing,
-          });
+        if (!isPickRvOwned) {
+          const compliance = await checkVendorLegalCompliance(vendor.id, settings);
+          if (!compliance.ok) {
+            return res.status(412).json({
+              message: compliance.message,
+              missing: compliance.missing,
+            });
+          }
         }
 
         // Per-category commission resolution. Look up the listing's category
@@ -177,25 +190,32 @@ export function registerPaymentRoutes(app: Express) {
           }
         }
 
-        const intent = await stripe.paymentIntents.create(
-          {
-            amount: booking.totalPrice,
-            currency: vendor.currency.toLowerCase() as Stripe.PaymentIntentCreateParams["currency"],
-            automatic_payment_methods: { enabled: true },
-            application_fee_amount: platformFee,
-            transfer_data: { destination: kyc.stripeAccountId },
-            on_behalf_of: kyc.stripeAccountId,
-            metadata: {
-              booking_id: booking.id,
-              customer_id: booking.customerId,
-              vendor_id: booking.vendorId,
-              listing_id: booking.listingId,
-              confirmation_code: booking.confirmationCode ?? "",
-            },
-            description: `PickRV booking ${booking.confirmationCode ?? booking.id.slice(0, 8)}`,
+        // For pickrv_owned tier we charge the customer on PickRV's main
+        // account with NO transfer_data / on_behalf_of — funds settle into
+        // the platform account directly. application_fee_amount is also
+        // omitted because there's no Connect destination to deduct from.
+        const piParams: Stripe.PaymentIntentCreateParams = {
+          amount: booking.totalPrice,
+          currency: vendor.currency.toLowerCase() as Stripe.PaymentIntentCreateParams["currency"],
+          automatic_payment_methods: { enabled: true },
+          metadata: {
+            booking_id: booking.id,
+            customer_id: booking.customerId,
+            vendor_id: booking.vendorId,
+            vendor_tier: vendor.tier,
+            listing_id: booking.listingId,
+            confirmation_code: booking.confirmationCode ?? "",
           },
-          { idempotencyKey: `booking-pi-${booking.id}` },
-        );
+          description: `PickRV booking ${booking.confirmationCode ?? booking.id.slice(0, 8)}`,
+        };
+        if (!isPickRvOwned && kyc?.stripeAccountId) {
+          piParams.application_fee_amount = platformFee;
+          piParams.transfer_data = { destination: kyc.stripeAccountId };
+          piParams.on_behalf_of = kyc.stripeAccountId;
+        }
+        const intent = await stripe.paymentIntents.create(piParams, {
+          idempotencyKey: `booking-pi-${booking.id}`,
+        });
 
         // Persist payment row (or update existing).
         if (existingPayment) {
@@ -233,8 +253,8 @@ export function registerPaymentRoutes(app: Express) {
           paymentIntentId: intent.id,
           publishableKey: await getStripePublishableKey(),
           amount: intent.amount,
-          applicationFeeAmount: platformFee,
-          stripeAccountId: kyc.stripeAccountId,
+          applicationFeeAmount: isPickRvOwned ? 0 : platformFee,
+          stripeAccountId: isPickRvOwned ? null : kyc?.stripeAccountId ?? null,
         });
       } catch (err) {
         handleError(res, err);

@@ -216,7 +216,7 @@ export function registerMarketplaceRoutes(app: Express) {
       db.update(listings).set({ viewCount: dsql`${listings.viewCount} + 1` }).where(eq(listings.id, id)).execute().catch(() => {});
 
       res.json({
-        listing: row.listing,
+        listing: serializePublicListing(row.listing),
         media,
         vendor: {
           id: row.vendorId,
@@ -605,11 +605,59 @@ export function registerMarketplaceRoutes(app: Express) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Serializer                                                                  */
+/* Serializers                                                                 */
 /* -------------------------------------------------------------------------- */
+
+/**
+ * Whitelist of listing columns safe to expose on PUBLIC endpoints.
+ * Internal-only columns (tier, externalSource, externalId, fleetAssetId,
+ * stripeAccountId etc.) are deliberately omitted — they leak provenance
+ * about whether inventory came from a third-party supplier or the PickRV
+ * owned fleet, which is not something the customer needs to know.
+ */
+export function serializePublicListing(listing: any) {
+  if (!listing) return null;
+  return {
+    id: listing.id,
+    vendorId: listing.vendorId,
+    stateCode: listing.stateCode,
+    categoryId: listing.categoryId,
+    subcategoryId: listing.subcategoryId,
+    title: listing.title,
+    slug: listing.slug,
+    description: listing.description,
+    year: listing.year,
+    make: listing.make,
+    model: listing.model,
+    pricePerDay: listing.pricePerDay,
+    pricePerWeek: listing.pricePerWeek,
+    pricePerMonth: listing.pricePerMonth,
+    cleaningFee: listing.cleaningFee,
+    securityDeposit: listing.securityDeposit,
+    minRentalDays: listing.minRentalDays,
+    maxRentalDays: listing.maxRentalDays,
+    mileage: listing.mileage,
+    pickupCity: listing.pickupCity,
+    pickupAddress: listing.pickupAddress,
+    pickupLatitude: listing.pickupLatitude,
+    pickupLongitude: listing.pickupLongitude,
+    amenities: listing.amenities,
+    specs: listing.specs,
+    coverImageUrl: listing.coverImageUrl,
+    status: listing.status,
+    isFeatured: listing.isFeatured,
+    rating: listing.rating,
+    reviewCount: listing.reviewCount,
+    bookingsCount: listing.bookingsCount,
+    viewCount: listing.viewCount,
+    createdAt: listing.createdAt,
+    updatedAt: listing.updatedAt,
+  };
+}
+
 function serializeListingRow(row: any) {
   return {
-    ...row.listing,
+    ...serializePublicListing(row.listing),
     coverUrl: row.coverUrl ?? null,
     vendorName: row.vendorName ?? null,
     stateName: row.stateName ?? null,

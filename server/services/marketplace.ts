@@ -30,16 +30,24 @@ export async function getPlatformSettings(): Promise<PlatformSettings | undefine
 
 /**
  * Resolves the commission rate (basis points) for a booking using:
- *   vendors.commissionBpsOverride
- *     -> vehicle_categories.commissionBpsOverride
- *       -> platform_settings.defaultCommissionBps
- *         -> FALLBACK (1500 bps = 15%)
+ *   vendors.tier == 'pickrv_owned' -> 0  (vehicle is operated by PickRV;
+ *                                          there is no third-party payee)
+ *     -> vendors.commissionBpsOverride
+ *       -> vehicle_categories.commissionBpsOverride
+ *         -> platform_settings.defaultCommissionBps
+ *           -> FALLBACK (1500 bps = 15%)
+ *
+ * The tier short-circuit MUST come first so a stale per-vendor override
+ * cannot accidentally charge commission against an owned-fleet booking.
  */
 export async function resolveCommissionBps(opts: {
-  vendor: Pick<Vendor, "commissionBpsOverride">;
+  vendor: Pick<Vendor, "commissionBpsOverride" | "tier">;
   categoryId: string | null | undefined;
   settings?: PlatformSettings | undefined;
 }): Promise<number> {
+  if (opts.vendor.tier === "pickrv_owned") {
+    return 0;
+  }
   if (typeof opts.vendor.commissionBpsOverride === "number") {
     return opts.vendor.commissionBpsOverride;
   }

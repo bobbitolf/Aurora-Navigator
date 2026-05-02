@@ -1,6 +1,7 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { startSupplierSyncWorker } from "./services/supplier-sync";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -252,6 +253,10 @@ function setupErrorHandler(app: express.Application) {
     },
     () => {
       log(`express server serving on port ${port}`);
+      // Boot the supplier sync worker AFTER the HTTP server is listening so
+      // health checks succeed promptly and a worker crash never blocks the
+      // express bootstrap.
+      startSupplierSyncWorker();
     },
   );
 })();

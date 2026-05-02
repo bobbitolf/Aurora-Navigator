@@ -28,7 +28,9 @@ import { registerComplianceRoutes } from "./routes/compliance";
 import { registerInvoiceRoutes } from "./routes/invoices";
 import { registerVendorPortalRoutes } from "./routes/vendor-portal";
 import { registerAdminPortalRoutes } from "./routes/admin-portal";
-import { registerMarketplaceRoutes } from "./routes/marketplace";
+import { registerAdminSuppliersRoutes } from "./routes/admin-suppliers";
+import { registerAdminFleetRoutes } from "./routes/admin-fleet";
+import { registerMarketplaceRoutes, serializePublicListing } from "./routes/marketplace";
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
@@ -224,7 +226,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const limit = req.query.limit ? Math.min(parseInt(String(req.query.limit), 10) || 50, 200) : 50;
 
       const list = await storage.listListings({ stateCode, categorySlug, limit });
-      res.json({ listings: list });
+      // Strip internal-only columns (tier / external provenance / fleet linkage)
+      // before returning to public consumers — see serializePublicListing.
+      res.json({ listings: list.map(serializePublicListing) });
     } catch (err) {
       handleError(res, err);
     }
@@ -234,7 +238,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const listing = await storage.getListingById(String(req.params.id));
       if (!listing) return res.status(404).json({ message: "Listing not found" });
-      res.json({ listing });
+      res.json({ listing: serializePublicListing(listing) });
     } catch (err) {
       handleError(res, err);
     }
@@ -468,6 +472,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerComplianceRoutes(app);
   registerVendorPortalRoutes(app);
   registerAdminPortalRoutes(app);
+  registerAdminSuppliersRoutes(app);
+  registerAdminFleetRoutes(app);
 
   /* ------------------------ Health (debug) ----------------------------- */
 

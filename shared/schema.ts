@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   index,
   primaryKey,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -33,6 +34,58 @@ export const vendorStatusEnum = pgEnum("vendor_status", [
   "approved",
   "suspended",
   "rejected",
+]);
+
+// Marketplace vendor tier — controls onboarding path, sync behaviour and
+// commission policy.  Surfaced to admins only; never exposed in the public
+// (customer-facing) API.
+export const vendorTierEnum = pgEnum("vendor_tier", [
+  "self_service",
+  "api_partner",
+  "pickrv_owned",
+]);
+
+export const supplierAdapterTypeEnum = pgEnum("supplier_adapter_type", [
+  "generic_feed",
+  "cruise_america",
+  "el_monte",
+  "outdoorsy",
+  "rvshare",
+]);
+
+export const supplierStatusEnum = pgEnum("supplier_status", [
+  "active",
+  "paused",
+  "errored",
+  "disabled",
+]);
+
+export const supplierJobStatusEnum = pgEnum("supplier_job_status", [
+  "pending",
+  "running",
+  "succeeded",
+  "failed",
+]);
+
+export const supplierJobKindEnum = pgEnum("supplier_job_kind", [
+  "inventory",
+  "availability",
+  "booking_create",
+  "booking_cancel",
+]);
+
+export const fleetContractStatusEnum = pgEnum("fleet_contract_status", [
+  "negotiating",
+  "active",
+  "expired",
+  "terminated",
+]);
+
+export const fleetAssetStatusEnum = pgEnum("fleet_asset_status", [
+  "available",
+  "rented",
+  "maintenance",
+  "out_of_service",
 ]);
 
 export const kycStatusEnum = pgEnum("kyc_status", [
@@ -225,8 +278,16 @@ export const vendors = pgTable(
     reviewCount: integer("review_count").notNull().default(0),
     listingsCount: integer("listings_count").notNull().default(0),
     isSystemVendor: boolean("is_system_vendor").notNull().default(false),
+    // Marketplace tier — admin-only metadata that drives onboarding path,
+    // sync worker behaviour and commission policy. Customer-facing API
+    // responses must never leak this column.
+    //   self_service  — individual operator who signed up via /register
+    //   api_partner   — inventory pulled via supplier adapter
+    //   pickrv_owned  — vehicles operated by PickRV (commission 0%)
+    tier: vendorTierEnum("tier").notNull().default("self_service"),
     // Optional per-vendor commission override (in basis points; 1500 = 15.00%).
     // Falls back to platform_settings.defaultCommissionBps when null.
+    // For tier='pickrv_owned' the resolver short-circuits to 0 regardless.
     commissionBpsOverride: integer("commission_bps_override"),
     payoutSchedule: text("payout_schedule").notNull().default("weekly"),
     currency: varchar("currency", { length: 3 }).notNull().default("USD"),
@@ -239,6 +300,7 @@ export const vendors = pgTable(
     userIdx: uniqueIndex("vendors_user_idx").on(t.userId),
     slugIdx: uniqueIndex("vendors_slug_idx").on(t.slug),
     stateIdx: index("vendors_state_idx").on(t.stateCode),
+    tierIdx: index("vendors_tier_idx").on(t.tier),
   }),
 );
 
@@ -319,6 +381,25 @@ export const listings = pgTable(
     reviewCount: integer("review_count").notNull().default(0),
     bookingsCount: integer("bookings_count").notNull().default(0),
     viewCount: integer("view_count").notNull().default(0),
+    // Multi-tier ingestion — denormalised from vendors.tier so search/listing
+    // queries can filter without a JOIN. Kept in sync by the supplier worker
+    // and admin-fleet routes.
+    tier: vendorTierEnum("tier").notNull().default("self_service"),
+    // Provenance for inventory imported from a supplier adapter. Both columns
+    // are nullable for self-service / pickrv_owned listings; for api_partner
+    // listings the (external_source, external_id) pair must be unique so we
+    // never double-ingest the same upstream record.
+    externalSource: text("external_source"),
+    externalId: text("external_id"),
+    // FK to the owning fleet asset (one-to-one with fleet_assets when set).
+    // The unique index makes /publish idempotent under concurrency — two
+    // concurrent publish requests for the same asset both attempt to insert
+    // and exactly one wins; the other gets ON CONFLICT and updates the
+    // existing row instead of producing a duplicate.
+    fleetAssetId: varchar("fleet_asset_id").references(
+      (): AnyPgColumn => fleetAssets.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -328,6 +409,12 @@ export const listings = pgTable(
     categoryIdx: index("listings_category_idx").on(t.categoryId),
     statusIdx: index("listings_status_idx").on(t.status),
     slugIdx: uniqueIndex("listings_vendor_slug_idx").on(t.vendorId, t.slug),
+    tierIdx: index("listings_tier_idx").on(t.tier),
+    externalIdx: uniqueIndex("listings_external_source_id_idx").on(
+      t.externalSource,
+      t.externalId,
+    ),
+    fleetAssetIdx: uniqueIndex("listings_fleet_asset_id_idx").on(t.fleetAssetId),
   }),
 );
 
@@ -779,6 +866,194 @@ export const disputes = pgTable(
 );
 
 /* ============================================================================
+ * SUPPLIER INTEGRATIONS — third-party fleet APIs (api_partner tier)
+ *
+ * Each row represents one configured upstream supplier (e.g. Cruise America
+ * regional partnership). Credentials NEVER live here — `credentialsRef` is a
+ * pointer to a Replit secret name resolved at request time. Adapter calls
+ * are idempotent on (externalSource, externalId) so retries don't double-book.
+ * ========================================================================== */
+
+export const supplierIntegrations = pgTable(
+  "supplier_integrations",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    // Stable machine-readable key for the supplier — also used as
+    // `listings.external_source` for inventory imported via this integration.
+    externalSource: varchar("external_source", { length: 64 }).notNull().unique(),
+    name: text("name").notNull(),
+    adapterType: supplierAdapterTypeEnum("adapter_type").notNull(),
+    status: supplierStatusEnum("status").notNull().default("paused"),
+    // Vendor record that owns the imported listings (one platform vendor row
+    // per supplier so reviews/payouts/etc. are properly grouped).
+    vendorId: varchar("vendor_id").references(() => vendors.id, {
+      onDelete: "set null",
+    }),
+    baseUrl: text("base_url"),
+    // Name of the Replit secret that holds the credentials blob (JSON or
+    // bearer token). NEVER store credentials inline — admins set the secret
+    // value via Replit's secrets UI; the worker resolves it at request time.
+    credentialsRef: text("credentials_ref"),
+    // Adapter-specific non-secret config (mappings, supported regions, etc.)
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    inventorySyncIntervalSeconds: integer("inventory_sync_interval_seconds")
+      .notNull()
+      .default(3600), // hourly inventory by default
+    availabilitySyncIntervalSeconds: integer("availability_sync_interval_seconds")
+      .notNull()
+      .default(300), // 5-minute availability by default
+    supportsRealTimeAvailability: boolean("supports_real_time_availability")
+      .notNull()
+      .default(false),
+    supportsBookingPush: boolean("supports_booking_push").notNull().default(false),
+    lastSyncStartedAt: timestamp("last_sync_started_at"),
+    lastSyncFinishedAt: timestamp("last_sync_finished_at"),
+    lastSyncStatus: text("last_sync_status"),
+    lastError: text("last_error"),
+    nextRunAt: timestamp("next_run_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    sourceIdx: uniqueIndex("supplier_integrations_source_idx").on(t.externalSource),
+    statusIdx: index("supplier_integrations_status_idx").on(t.status),
+    nextRunIdx: index("supplier_integrations_next_run_idx").on(t.nextRunAt),
+  }),
+);
+
+export const supplierInventorySyncLog = pgTable(
+  "supplier_inventory_sync_log",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    supplierId: varchar("supplier_id")
+      .notNull()
+      .references(() => supplierIntegrations.id, { onDelete: "cascade" }),
+    kind: supplierJobKindEnum("kind").notNull().default("inventory"),
+    startedAt: timestamp("started_at").notNull().defaultNow(),
+    finishedAt: timestamp("finished_at"),
+    status: supplierJobStatusEnum("status").notNull().default("running"),
+    listingsSeen: integer("listings_seen").notNull().default(0),
+    listingsCreated: integer("listings_created").notNull().default(0),
+    listingsUpdated: integer("listings_updated").notNull().default(0),
+    listingsSkipped: integer("listings_skipped").notNull().default(0),
+    errorCount: integer("error_count").notNull().default(0),
+    errors: jsonb("errors").$type<Array<{ externalId?: string; message: string }>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    triggeredByUserId: varchar("triggered_by_user_id").references(() => users.id),
+  },
+  (t) => ({
+    supplierIdx: index("supplier_sync_log_supplier_idx").on(t.supplierId),
+    startedIdx: index("supplier_sync_log_started_idx").on(t.startedAt),
+  }),
+);
+
+export const supplierSyncJobs = pgTable(
+  "supplier_sync_jobs",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    supplierId: varchar("supplier_id")
+      .notNull()
+      .references(() => supplierIntegrations.id, { onDelete: "cascade" }),
+    kind: supplierJobKindEnum("kind").notNull(),
+    // Optional pointer for booking_create / booking_cancel jobs.
+    bookingId: varchar("booking_id").references(() => bookings.id, {
+      onDelete: "set null",
+    }),
+    status: supplierJobStatusEnum("status").notNull().default("pending"),
+    runAfter: timestamp("run_after").notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    lastError: text("last_error"),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    // Idempotency key for adapter calls — replay-safe.
+    idempotencyKey: varchar("idempotency_key", { length: 128 }),
+    lockedAt: timestamp("locked_at"),
+    lockedBy: varchar("locked_by", { length: 64 }),
+    finishedAt: timestamp("finished_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    supplierIdx: index("supplier_sync_jobs_supplier_idx").on(t.supplierId),
+    statusIdx: index("supplier_sync_jobs_status_idx").on(t.status),
+    runAfterIdx: index("supplier_sync_jobs_run_after_idx").on(t.runAfter),
+    idemIdx: uniqueIndex("supplier_sync_jobs_idem_idx").on(t.idempotencyKey),
+  }),
+);
+
+/* ============================================================================
+ * FLEET OPERATIONS — PickRV-owned vehicles (pickrv_owned tier)
+ *
+ * Contracts back the legal/financial agreement to operate vehicles; assets
+ * are individual units. Every active asset is mirrored as a `listings` row
+ * via a system vendor (one per region) so the marketplace presents owned
+ * inventory through the same surface as third-party listings.
+ * ========================================================================== */
+
+export const fleetContracts = pgTable(
+  "fleet_contracts",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    contractCode: varchar("contract_code", { length: 64 }).notNull().unique(),
+    supplierLegalName: text("supplier_legal_name").notNull(),
+    description: text("description"),
+    vehicleCount: integer("vehicle_count").notNull().default(0),
+    contractStart: timestamp("contract_start"),
+    contractEnd: timestamp("contract_end"),
+    documentUrl: text("document_url"),
+    termsSummary: text("terms_summary"),
+    status: fleetContractStatusEnum("status").notNull().default("negotiating"),
+    // Optional override of the per-day rate floor (cents) — admins use this
+    // to enforce minimum pricing across all assets under a contract.
+    minDailyRateCents: integer("min_daily_rate_cents"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdByUserId: varchar("created_by_user_id").references(() => users.id),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    statusIdx: index("fleet_contracts_status_idx").on(t.status),
+  }),
+);
+
+export const fleetAssets = pgTable(
+  "fleet_assets",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    contractId: varchar("contract_id")
+      .notNull()
+      .references(() => fleetContracts.id, { onDelete: "restrict" }),
+    // Sequential / VIN-style identifier for ops. Unique platform-wide.
+    assetCode: varchar("asset_code", { length: 64 }).notNull().unique(),
+    vin: varchar("vin", { length: 32 }),
+    year: integer("year"),
+    make: text("make"),
+    model: text("model"),
+    categoryId: varchar("category_id").references(() => vehicleCategories.id),
+    currentStateCode: varchar("current_state_code", { length: 2 }).references(
+      () => states.code,
+    ),
+    currentCity: text("current_city"),
+    homeBaseAddress: text("home_base_address"),
+    pricePerDayCents: integer("price_per_day_cents"),
+    photos: jsonb("photos").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    status: fleetAssetStatusEnum("status").notNull().default("available"),
+    // The marketplace listing row that mirrors this asset (created by the
+    // admin-fleet route after the asset is published).
+    listingId: varchar("listing_id"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    contractIdx: index("fleet_assets_contract_idx").on(t.contractId),
+    stateIdx: index("fleet_assets_state_idx").on(t.currentStateCode),
+    statusIdx: index("fleet_assets_status_idx").on(t.status),
+    codeIdx: uniqueIndex("fleet_assets_code_idx").on(t.assetCode),
+  }),
+);
+
+/* ============================================================================
  * RELATIONS
  * ========================================================================== */
 
@@ -825,6 +1100,61 @@ export const bookingsRelations = relations(bookings, ({ one, many }) => ({
   payments: many(payments),
   review: one(reviews, { fields: [bookings.id], references: [reviews.bookingId] }),
   invoice: one(invoices, { fields: [bookings.id], references: [invoices.bookingId] }),
+}));
+
+export const supplierIntegrationsRelations = relations(
+  supplierIntegrations,
+  ({ one, many }) => ({
+    vendor: one(vendors, {
+      fields: [supplierIntegrations.vendorId],
+      references: [vendors.id],
+    }),
+    syncLogs: many(supplierInventorySyncLog),
+    jobs: many(supplierSyncJobs),
+  }),
+);
+
+export const supplierInventorySyncLogRelations = relations(
+  supplierInventorySyncLog,
+  ({ one }) => ({
+    supplier: one(supplierIntegrations, {
+      fields: [supplierInventorySyncLog.supplierId],
+      references: [supplierIntegrations.id],
+    }),
+  }),
+);
+
+export const supplierSyncJobsRelations = relations(
+  supplierSyncJobs,
+  ({ one }) => ({
+    supplier: one(supplierIntegrations, {
+      fields: [supplierSyncJobs.supplierId],
+      references: [supplierIntegrations.id],
+    }),
+    booking: one(bookings, {
+      fields: [supplierSyncJobs.bookingId],
+      references: [bookings.id],
+    }),
+  }),
+);
+
+export const fleetContractsRelations = relations(fleetContracts, ({ many }) => ({
+  assets: many(fleetAssets),
+}));
+
+export const fleetAssetsRelations = relations(fleetAssets, ({ one }) => ({
+  contract: one(fleetContracts, {
+    fields: [fleetAssets.contractId],
+    references: [fleetContracts.id],
+  }),
+  state: one(states, {
+    fields: [fleetAssets.currentStateCode],
+    references: [states.code],
+  }),
+  category: one(vehicleCategories, {
+    fields: [fleetAssets.categoryId],
+    references: [vehicleCategories.id],
+  }),
 }));
 
 export const invoicesRelations = relations(invoices, ({ one }) => ({
@@ -901,6 +1231,32 @@ export const insertStateSchema = createInsertSchema(states);
 export const insertCategorySchema = createInsertSchema(vehicleCategories);
 export const insertSubcategorySchema = createInsertSchema(vehicleSubcategories);
 
+export const insertSupplierIntegrationSchema = createInsertSchema(
+  supplierIntegrations,
+).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  lastSyncStartedAt: true,
+  lastSyncFinishedAt: true,
+  lastSyncStatus: true,
+  lastError: true,
+  nextRunAt: true,
+});
+
+export const insertFleetContractSchema = createInsertSchema(fleetContracts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertFleetAssetSchema = createInsertSchema(fleetAssets).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  listingId: true,
+});
+
 /* ============================================================================
  * TYPES
  * ========================================================================== */
@@ -950,7 +1306,25 @@ export type ListingStatus = (typeof listingStatusEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
 export type KycStatus = (typeof kycStatusEnum.enumValues)[number];
 export type VendorStatus = (typeof vendorStatusEnum.enumValues)[number];
+export type VendorTier = (typeof vendorTierEnum.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatusEnum.enumValues)[number];
 export type PayoutStatus = (typeof payoutStatusEnum.enumValues)[number];
+
+export type SupplierAdapterType = (typeof supplierAdapterTypeEnum.enumValues)[number];
+export type SupplierStatus = (typeof supplierStatusEnum.enumValues)[number];
+export type SupplierJobStatus = (typeof supplierJobStatusEnum.enumValues)[number];
+export type SupplierJobKind = (typeof supplierJobKindEnum.enumValues)[number];
+export type FleetContractStatus = (typeof fleetContractStatusEnum.enumValues)[number];
+export type FleetAssetStatus = (typeof fleetAssetStatusEnum.enumValues)[number];
+
+export type SupplierIntegration = typeof supplierIntegrations.$inferSelect;
+export type InsertSupplierIntegration = typeof supplierIntegrations.$inferInsert;
+export type SupplierInventorySyncLog = typeof supplierInventorySyncLog.$inferSelect;
+export type SupplierSyncJob = typeof supplierSyncJobs.$inferSelect;
+export type InsertSupplierSyncJob = typeof supplierSyncJobs.$inferInsert;
+export type FleetContract = typeof fleetContracts.$inferSelect;
+export type InsertFleetContract = typeof fleetContracts.$inferInsert;
+export type FleetAsset = typeof fleetAssets.$inferSelect;
+export type InsertFleetAsset = typeof fleetAssets.$inferInsert;
 
 export type PublicUser = Omit<User, "passwordHash">;
