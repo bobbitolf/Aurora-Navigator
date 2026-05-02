@@ -119,14 +119,33 @@ export function AdminBookingsPage() {
             },
             {
               header: "Total",
-              cell: (b) => (
-                <div className="text-right font-display text-xs">
-                  <div className="font-bold">{formatCents(b.totalPrice)}</div>
-                  <div className="text-frost">
-                    fee {formatCents(b.platformFee)}
+              cell: (b) => {
+                const extras =
+                  (b.cleaningFee ?? 0) +
+                  (b.serviceFee ?? 0) +
+                  (b.taxes ?? 0);
+                return (
+                  <div className="text-right font-display text-xs">
+                    <div className="font-bold">{formatCents(b.totalPrice)}</div>
+                    <div className="text-frost">
+                      fee {formatCents(b.platformFee)}
+                    </div>
+                    {extras > 0 ? (
+                      <div
+                        className="text-frost/70"
+                        title={`cleaning ${formatCents(b.cleaningFee ?? 0)} · service ${formatCents(b.serviceFee ?? 0)} · tax ${formatCents(b.taxes ?? 0)}`}
+                      >
+                        +extras {formatCents(extras)}
+                      </div>
+                    ) : null}
+                    {b.securityDeposit ? (
+                      <div className="text-frost/60">
+                        dep {formatCents(b.securityDeposit)}
+                      </div>
+                    ) : null}
                   </div>
-                </div>
-              ),
+                );
+              },
             },
           ]}
         />

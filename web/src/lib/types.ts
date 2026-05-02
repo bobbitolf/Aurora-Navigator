@@ -265,6 +265,10 @@ export interface Booking {
   dropoffLocation: string | null;
   daysCount: number;
   subtotal: number;
+  cleaningFee?: number | null;
+  securityDeposit?: number | null;
+  serviceFee?: number | null;
+  taxes?: number | null;
   totalPrice: number;
   platformFee: number;
   vendorPayout: number;

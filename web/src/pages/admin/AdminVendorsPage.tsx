@@ -135,6 +135,25 @@ export function AdminVendorsPage() {
               cell: (v) => <Badge tone={statusTone[v.status]}>{v.status}</Badge>,
             },
             {
+              header: "Tier",
+              cell: (v) => {
+                const tier = v.tier ?? "self_service";
+                const tone =
+                  tier === "pickrv_owned"
+                    ? "purple"
+                    : tier === "api_partner"
+                      ? "info"
+                      : "muted";
+                const label =
+                  tier === "pickrv_owned"
+                    ? "PickRV"
+                    : tier === "api_partner"
+                      ? "API"
+                      : "Self";
+                return <Badge tone={tone}>{label}</Badge>;
+              },
+            },
+            {
               header: "KYC",
               cell: (v) => (
                 <div className="flex flex-col items-start gap-1">

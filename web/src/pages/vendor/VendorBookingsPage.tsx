@@ -104,11 +104,27 @@ export function VendorBookingsPage() {
           },
           {
             header: "Total",
-            cell: (b) => (
-              <span className="font-display font-semibold">
-                {formatCents(b.totalPrice)}
-              </span>
-            ),
+            cell: (b) => {
+              const extras =
+                (b.cleaningFee ?? 0) +
+                (b.serviceFee ?? 0) +
+                (b.taxes ?? 0);
+              return (
+                <div className="font-display text-xs">
+                  <div className="font-semibold">
+                    {formatCents(b.totalPrice)}
+                  </div>
+                  {extras > 0 ? (
+                    <div
+                      className="text-frost"
+                      title={`cleaning ${formatCents(b.cleaningFee ?? 0)} · service ${formatCents(b.serviceFee ?? 0)} · tax ${formatCents(b.taxes ?? 0)}`}
+                    >
+                      incl. {formatCents(extras)} extras
+                    </div>
+                  ) : null}
+                </div>
+              );
+            },
             className: "whitespace-nowrap",
           },
           {
