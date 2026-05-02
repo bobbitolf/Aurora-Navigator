@@ -112,16 +112,38 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
         const bookingId = pi.metadata?.booking_id;
         if (!bookingId) break;
 
-        // Update payment row
-        await db
+        // Update payment row. Hosted Checkout creates the PaymentIntent
+        // lazily, so the row originally inserted at session-creation time
+        // may not have the PI id yet — fall back to bookingId in that case
+        // and backfill the PI id so refund/dispute webhooks can match.
+        const chargeId =
+          typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id ?? null;
+        const piMatch = await db
           .update(payments)
           .set({
             status: "succeeded",
-            stripeChargeId:
-              typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id ?? null,
+            stripeChargeId: chargeId,
             paidAt: new Date(),
           })
-          .where(eq(payments.stripePaymentIntentId, pi.id));
+          .where(eq(payments.stripePaymentIntentId, pi.id))
+          .returning({ id: payments.id });
+        if (piMatch.length === 0) {
+          await db
+            .update(payments)
+            .set({
+              status: "succeeded",
+              stripePaymentIntentId: pi.id,
+              stripeChargeId: chargeId,
+              paidAt: new Date(),
+              amount: pi.amount,
+            })
+            .where(
+              and(
+                eq(payments.bookingId, bookingId),
+                eq(payments.status, "pending"),
+              ),
+            );
+        }
 
         // Move booking to confirmed
         await db

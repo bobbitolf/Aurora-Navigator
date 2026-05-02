@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -10,7 +10,8 @@ import {
   View,
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Colors from "@/constants/colors";
@@ -18,6 +19,14 @@ import { AnimatedPressable } from "@/components/AnimatedPressable";
 import type { ApiBooking } from "@/contexts/BookingContext";
 import { apiRequest } from "@/lib/query-client";
 import { formatCents, ListingDetailResponse } from "@/lib/marketplace";
+
+interface CheckoutSessionResponse {
+  sessionId: string;
+  url: string;
+  amount: number;
+  currency: string;
+  applicationFeeAmount: number;
+}
 
 export default function BookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,6 +64,72 @@ export default function BookingDetailScreen() {
     onError: (err: any) => Alert.alert("Could not submit review", err?.message ?? "Try again."),
   });
 
+  // -- Stripe Checkout flow --
+  // 1. Hit /api/bookings/:id/checkout-session → get hosted Checkout url
+  // 2. Open in WebBrowser (in-app on iOS/Android, new tab on web)
+  // 3. On dismiss, refetch /api/bookings/mine — webhook may have flipped status
+  const [paying, setPaying] = useState(false);
+
+  const payMut = useMutation<CheckoutSessionResponse>({
+    mutationFn: async () => {
+      if (!booking) throw new Error("No booking");
+      const res = await apiRequest("POST", `/api/bookings/${booking.id}/checkout-session`, {});
+      return res.json();
+    },
+  });
+
+  async function startPayment() {
+    if (!booking || paying) return;
+    setPaying(true);
+    try {
+      const session = await payMut.mutateAsync();
+      if (!session.url) throw new Error("Checkout URL missing from server response");
+      if (Platform.OS === "web") {
+        // On web open in the same tab so cookies/session continuity is preserved.
+        window.location.href = session.url;
+        return;
+      }
+      // iOS/Android: open in an in-app browser. The user closing it returns
+      // control here; we then refetch the booking — the webhook may have
+      // already flipped the status to "confirmed".
+      await WebBrowser.openBrowserAsync(session.url, {
+        dismissButtonStyle: "close",
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+      });
+      await qc.invalidateQueries({ queryKey: ["/api/bookings/mine"] });
+    } catch (err: any) {
+      Alert.alert(
+        "Payment unavailable",
+        err?.message ?? "We couldn't start checkout. Please try again.",
+      );
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  // When the screen regains focus (e.g. user closed the in-app browser),
+  // refetch in case the webhook fired in the background.
+  useFocusEffect(
+    useCallback(() => {
+      qc.invalidateQueries({ queryKey: ["/api/bookings/mine"] });
+    }, [qc]),
+  );
+
+  // Light polling (every 4s, max ~30s) right after payment kick-off so the
+  // user sees status flip to "confirmed" without manual pull-to-refresh.
+  const [pollUntil, setPollUntil] = useState<number>(0);
+  useEffect(() => {
+    if (paying) setPollUntil(Date.now() + 30_000);
+  }, [paying]);
+  useEffect(() => {
+    if (Date.now() > pollUntil) return;
+    const t = setInterval(() => {
+      qc.invalidateQueries({ queryKey: ["/api/bookings/mine"] });
+      if (Date.now() > pollUntil) clearInterval(t);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [pollUntil, qc]);
+
   const [reviewForm, setReviewForm] = useState<{ rating: number; title: string; body: string } | null>(null);
 
   if (bookingsQ.isLoading || !booking) {
@@ -70,6 +145,7 @@ export default function BookingDetailScreen() {
   const topPad = Platform.OS === "web" ? Math.max(insets.top, 67) : insets.top + 12;
   const canCancel = ["pending", "confirmed"].includes(booking.status);
   const canReview = ["completed"].includes(booking.status);
+  const canPay = booking.status === "pending";
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]} testID="booking-detail-screen">
@@ -120,12 +196,39 @@ export default function BookingDetailScreen() {
           </View>
         </View>
 
-        {/* Stripe payment slot — actual sheet is wired in the dedicated mobile checkout task */}
-        {booking.status === "pending" && (
-          <View style={[styles.notice, { borderColor: Colors.gold }]}>
-            <Ionicons name="card-outline" size={18} color={Colors.gold} />
+        {/* Pay now → Stripe Checkout */}
+        {canPay && (
+          <>
+            <AnimatedPressable
+              onPress={startPayment}
+              disabled={paying}
+              style={[styles.cta, { backgroundColor: accent, opacity: paying ? 0.6 : 1 }]}
+              testID="pay-now"
+            >
+              <Ionicons
+                name={paying ? "hourglass-outline" : "card-outline"}
+                size={16}
+                color={Colors.midnight}
+              />
+              <Text style={styles.ctaText}>
+                {paying ? "Opening checkout…" : `Pay ${formatCents(booking.totalPrice)} with Stripe`}
+              </Text>
+            </AnimatedPressable>
+            <View style={[styles.notice, { borderColor: Colors.glassBorder }]}>
+              <Ionicons name="lock-closed" size={14} color={Colors.frost} />
+              <Text style={styles.noticeText}>
+                Payments are processed securely by Stripe. You won't be charged until you confirm
+                in the next screen.
+              </Text>
+            </View>
+          </>
+        )}
+
+        {booking.status === "confirmed" && (
+          <View style={[styles.notice, { borderColor: accent }]}>
+            <Ionicons name="checkmark-circle" size={18} color={accent} />
             <Text style={styles.noticeText}>
-              Payment opens in the next step. Final Stripe checkout is rolling out shortly — your booking is held in pending.
+              Payment received. The host has been notified — get ready for your trip!
             </Text>
           </View>
         )}

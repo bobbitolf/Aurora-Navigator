@@ -341,6 +341,16 @@ Routes, campgrounds, weather/aurora, itinerary, and social components (`componen
 *   **Wizard UI (`app/booking/new.tsx`):** 4-step flow — Dates → Pickup → Extras → Review — with progress bar, sticky CTA showing live total, and accent color from the listing's category. Live server quote (`lib/usePriceQuote.ts`) is the authoritative price displayed; debounced 250ms so addon toggles don't thrash the API.
 *   **Draft persistence (`lib/usePriceQuote.ts`):** wizard state auto-saves to AsyncStorage under `pickrv:booking_draft:v1:<listingId>` with a 24-hour TTL. Drops add-ons/insurance values that have been retired since the draft was written. Cleared on successful booking submit.
 
+## Mobile Stripe Checkout for Bookings (Task #10)
+
+Native `@stripe/stripe-react-native` requires a custom dev build, which would break Expo Go. So mobile checkout uses Stripe's **hosted Checkout Session** opened in an in-app browser instead.
+
+*   **Server (`server/routes/payments.ts`):** `POST /api/bookings/:id/checkout-session` mirrors the existing `/payment-intent` route — same ownership/admin auth gate, same terminal-state + KYC + legal-compliance checks, same per-category commission resolver. **Strictly `pending`-only** (a `confirmed` booking already has a successful PI; allowing another session would let the customer be charged twice). Builds a Stripe Checkout Session with `payment_intent_data.application_fee_amount` + `transfer_data.destination` + `on_behalf_of` for `self_service` and `api_partner` vendors, omitted for `pickrv_owned`. Idempotency key is `booking-cs-<id>-<totalPrice>` so re-opening the session for the same booking returns the same Stripe object, but a price change creates a fresh one. Inserts a `pending` row in `payments` at session creation so refund/dispute webhooks can reconcile.
+*   **Webhook reuse + backfill (`server/routes/stripe-webhook.ts`):** the Checkout Session sets `payment_intent_data.metadata.booking_id`, so when the underlying PaymentIntent succeeds the existing `payment_intent.succeeded` handler flips the booking to `confirmed`, enqueues `booking_create` for api_partner suppliers, and issues the invoice. Because Checkout creates the PI lazily, the payments row written at session creation may not have a PI id yet — the handler now falls back to matching by `(bookingId, status='pending')` and **backfills** `stripePaymentIntentId` so subsequent `charge.refunded` / dispute events can find the row.
+*   **Return pages:** lightweight HTML pages at `/api/bookings/:id/checkout-return` and `/api/bookings/:id/checkout-cancel` shown after Stripe redirects. They never mutate state — booking status is webhook-driven.
+*   **Mobile (`app/booking/[id].tsx`):** when status is `pending`, a **"Pay $X with Stripe"** button calls the endpoint, opens the URL via `expo-web-browser` (PAGE_SHEET on iOS), and refetches `/api/bookings/mine` on dismiss + every 4s for 30s. Web platforms `window.location.href = session.url` so cookies/session continuity work. A `confirmed` booking shows a success notice; the cancel button is hidden once a payment becomes terminal.
+
+
 ## Onboarding (Customers + Vendors)
 
 ### Mobile (`app/auth.tsx`)
