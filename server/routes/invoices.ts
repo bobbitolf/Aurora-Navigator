@@ -1,10 +1,21 @@
 import type { Express, Request, Response } from "express";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
-import { invoices, bookings, vendors } from "@shared/schema";
+import {
+  invoices,
+  bookings,
+  vendors,
+  payments,
+  refunds,
+  platformSettings,
+} from "@shared/schema";
 import { requireAuth } from "../auth";
 import { storage } from "../storage";
-import { generateInvoicePDF } from "../services/invoice";
+import {
+  generateInvoicePDF,
+  generateCommissionStatementPDF,
+  generateRefundCreditNotePDF,
+} from "../services/invoice";
 
 function handleError(res: Response, err: unknown) {
   const e = err as { message?: string; status?: number };
@@ -99,6 +110,143 @@ export function registerInvoiceRoutes(app: Express) {
       handleError(res, err);
     }
   });
+
+  // ---------- Vendor commission statement PDF ----------
+  app.get(
+    "/api/bookings/:id/commission-statement.pdf",
+    requireAuth,
+    async (req: Request, res: Response) => {
+      try {
+        const bookingId = String(req.params.id);
+        const [booking] = await db
+          .select()
+          .from(bookings)
+          .where(eq(bookings.id, bookingId))
+          .limit(1);
+        if (!booking) return res.status(404).json({ message: "Booking not found" });
+
+        const isAdmin =
+          req.session.role === "admin" || req.session.role === "superadmin";
+        let vendorRow: typeof vendors.$inferSelect | undefined;
+        if (req.session.role === "vendor") {
+          const [v] = await db
+            .select()
+            .from(vendors)
+            .where(eq(vendors.userId, req.session.userId!))
+            .limit(1);
+          vendorRow = v;
+        }
+        const isVendorOwner = !!vendorRow && vendorRow.id === booking.vendorId;
+        if (!isAdmin && !isVendorOwner) {
+          return res.status(403).json({ message: "Forbidden" });
+        }
+
+        const [vendorFull] = await db
+          .select()
+          .from(vendors)
+          .where(eq(vendors.id, booking.vendorId))
+          .limit(1);
+        if (!vendorFull) return res.status(404).json({ message: "Vendor not found" });
+
+        const [settings] = await db.select().from(platformSettings).limit(1);
+        const commissionBps =
+          vendorFull.commissionBpsOverride ??
+          settings?.defaultCommissionBps ??
+          1500;
+
+        const customer = await storage.getUserById(booking.customerId);
+        const statementNumber = `PR-CS-${booking.id.slice(0, 8).toUpperCase()}`;
+        const pdf = await generateCommissionStatementPDF({
+          booking,
+          vendor: vendorFull,
+          customer: customer ?? null,
+          grossCents: booking.totalPrice,
+          platformFeeCents: booking.platformFee,
+          serviceFeeCents: booking.serviceFee,
+          commissionBps,
+          netPayoutCents: booking.vendorPayout,
+          statementNumber,
+          issuedAt: new Date(),
+        });
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `inline; filename="${statementNumber}.pdf"`,
+        );
+        res.send(pdf);
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
+
+  // ---------- Refund credit note PDF ----------
+  app.get(
+    "/api/refunds/:id/credit-note.pdf",
+    requireAuth,
+    async (req: Request, res: Response) => {
+      try {
+        const refundId = String(req.params.id);
+        const [refund] = await db
+          .select()
+          .from(refunds)
+          .where(eq(refunds.id, refundId))
+          .limit(1);
+        if (!refund) return res.status(404).json({ message: "Refund not found" });
+
+        const [payment] = await db
+          .select()
+          .from(payments)
+          .where(eq(payments.id, refund.paymentId))
+          .limit(1);
+        const [booking] = refund.bookingId
+          ? await db.select().from(bookings).where(eq(bookings.id, refund.bookingId)).limit(1)
+          : [undefined];
+
+        const isAdmin =
+          req.session.role === "admin" || req.session.role === "superadmin";
+        const isCustomer = !!booking && booking.customerId === req.session.userId;
+        let isVendorOwner = false;
+        if (booking && req.session.role === "vendor") {
+          const [v] = await db
+            .select()
+            .from(vendors)
+            .where(eq(vendors.userId, req.session.userId!))
+            .limit(1);
+          isVendorOwner = !!v && v.id === booking.vendorId;
+        }
+        if (!isAdmin && !isCustomer && !isVendorOwner) {
+          return res.status(403).json({ message: "Forbidden" });
+        }
+
+        const vendor = booking ? await storage.getVendorById(booking.vendorId) : null;
+        const customer = booking ? await storage.getUserById(booking.customerId) : null;
+        const [invoice] = booking
+          ? await db.select().from(invoices).where(eq(invoices.bookingId, booking.id)).limit(1)
+          : [undefined];
+
+        const pdf = await generateRefundCreditNotePDF({
+          refund,
+          booking: booking ?? null,
+          vendor: vendor ?? null,
+          customer: customer ?? null,
+          invoiceNumber: invoice?.invoiceNumber ?? null,
+          reasonText: refund.reason ?? "Customer refund",
+        });
+        // Touch payment to silence unused-variable lint while keeping the
+        // lookup in case future logic needs it.
+        void payment;
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `inline; filename="CN-${refund.id.slice(0, 8).toUpperCase()}.pdf"`,
+        );
+        res.send(pdf);
+      } catch (err) {
+        handleError(res, err);
+      }
+    },
+  );
 
   // ---------- Invoice for a specific booking (helper) ----------
   app.get(

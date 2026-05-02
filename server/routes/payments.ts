@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import {
   bookings,
@@ -7,9 +7,20 @@ import {
   vendors,
   vendorKyc,
   platformSettings,
+  vendorAgreements,
 } from "@shared/schema";
 import { requireAuth } from "../auth";
 import { getStripeClient, getStripePublishableKey } from "../services/stripe";
+
+const TERMINAL_PAYMENT_STATUSES = new Set(["succeeded", "refunded", "disputed"]);
+const TERMINAL_BOOKING_STATUSES = new Set([
+  "completed",
+  "cancelled",
+  "refunded",
+  "pickup",
+  "on_road",
+  "return",
+]);
 
 function handleError(res: Response, err: unknown) {
   const e = err as { message?: string; status?: number };
@@ -58,9 +69,29 @@ export function registerPaymentRoutes(app: Express) {
           return res.status(403).json({ message: "Forbidden" });
         }
 
+        if (TERMINAL_BOOKING_STATUSES.has(booking.status)) {
+          return res.status(409).json({
+            message: `Booking status '${booking.status}' is not payable (already in a terminal or in-trip state).`,
+          });
+        }
         if (booking.status !== "pending" && booking.status !== "confirmed") {
           return res.status(400).json({
             message: `Booking status '${booking.status}' is not payable`,
+          });
+        }
+
+        // Idempotency / financial-integrity guard: a payment row in a terminal
+        // state means money already moved (or is being clawed back). Never create
+        // a new PaymentIntent in that case.
+        const [existingPayment] = await db
+          .select()
+          .from(payments)
+          .where(eq(payments.bookingId, booking.id))
+          .limit(1);
+        if (existingPayment && TERMINAL_PAYMENT_STATUSES.has(existingPayment.status)) {
+          return res.status(409).json({
+            message: `Booking already has a ${existingPayment.status} payment; refusing to create a new PaymentIntent.`,
+            paymentStatus: existingPayment.status,
           });
         }
 
@@ -84,25 +115,54 @@ export function registerPaymentRoutes(app: Express) {
           });
         }
 
+        // Compliance gate: vendor must have signed the current Vendor Agreement
+        // version. We check both the cached pointer on `vendors` and the
+        // append-only `vendor_agreements` audit table for defence-in-depth.
+        const [settings] = await db.select().from(platformSettings).limit(1);
+        const requiredAgreementVersion = settings?.currentVendorAgreementVersion ?? "2026-05-01";
+        if (vendor.currentAgreementVersion !== requiredAgreementVersion) {
+          const [signed] = await db
+            .select()
+            .from(vendorAgreements)
+            .where(
+              and(
+                eq(vendorAgreements.vendorId, vendor.id),
+                eq(vendorAgreements.documentSlug, "vendor-agreement"),
+                eq(vendorAgreements.documentVersion, requiredAgreementVersion),
+              ),
+            )
+            .limit(1);
+          if (!signed) {
+            return res.status(412).json({
+              message: `Vendor must sign Vendor Agreement v${requiredAgreementVersion} before payments can be processed.`,
+              requiredAgreementVersion,
+            });
+          }
+        }
+
         // Recompute commission so a stale booking row can't underpay PickRV.
         const commissionBps =
           vendor.commissionBpsOverride ?? (await getDefaultCommissionBps());
         const platformFee =
           Math.round((booking.subtotal * commissionBps) / 10000) + booking.serviceFee;
 
-        // Idempotency: reuse an existing pending PaymentIntent if one exists.
-        const [existingPayment] = await db
-          .select()
-          .from(payments)
-          .where(eq(payments.bookingId, booking.id))
-          .limit(1);
-
+        // Reuse an existing in-flight PaymentIntent if one is still active.
+        // Terminal states are already rejected above, so this only covers
+        // requires_payment_method / requires_confirmation / processing / etc.
         if (existingPayment?.stripePaymentIntentId) {
           try {
             const pi = await stripe.paymentIntents.retrieve(
               existingPayment.stripePaymentIntentId,
             );
-            if (pi.status !== "canceled" && pi.status !== "succeeded") {
+            if (pi.status === "succeeded") {
+              // Defensive: webhook should have updated the row, but if our
+              // local mirror is stale, refuse rather than create a duplicate PI.
+              return res.status(409).json({
+                message: "PaymentIntent already succeeded on Stripe; refusing to recreate.",
+                paymentIntentId: pi.id,
+              });
+            }
+            if (pi.status !== "canceled") {
               return res.json({
                 clientSecret: pi.client_secret,
                 paymentIntentId: pi.id,

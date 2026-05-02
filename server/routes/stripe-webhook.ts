@@ -33,6 +33,14 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
         const payoutsEnabled = !!acc.payouts_enabled;
         const submitted = !!acc.details_submitted;
         const status = charges && payoutsEnabled ? "verified" : submitted ? "submitted" : "in_progress";
+
+        // Detect transitions so we only email when something actionable changes.
+        const [prevKyc] = await db
+          .select()
+          .from(vendorKyc)
+          .where(eq(vendorKyc.vendorId, vendorId))
+          .limit(1);
+
         await db
           .update(vendorKyc)
           .set({
@@ -44,6 +52,29 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
             updatedAt: new Date(),
           })
           .where(eq(vendorKyc.vendorId, vendorId));
+
+        // Notify vendor when Stripe is asking for additional info / hasn't
+        // moved them past in_progress (only on the transition, to avoid spam).
+        const stripeRequirements = acc.requirements?.currently_due ?? [];
+        if (
+          !charges &&
+          stripeRequirements.length > 0 &&
+          (prevKyc?.status === "in_progress" || prevKyc?.status === "submitted") &&
+          status !== "verified"
+        ) {
+          const vendorRow = await storage.getVendorById(vendorId);
+          if (vendorRow?.contactEmail) {
+            const firstName = vendorRow.businessName.split(/\s/)[0];
+            await sendEmail({
+              to: vendorRow.contactEmail,
+              templateSlug: "vendor_kyc_required",
+              data: {
+                firstName,
+                onboardingUrl: prevKyc?.stripeOnboardingUrl ?? "",
+              },
+            });
+          }
+        }
         break;
       }
 
@@ -118,12 +149,13 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
         const connectedAccount = event.account;
         if (!connectedAccount) break;
         const [vendor] = await db
-          .select({ id: vendors.id })
+          .select()
           .from(vendors)
           .innerJoin(vendorKyc, eq(vendorKyc.vendorId, vendors.id))
           .where(eq(vendorKyc.stripeAccountId, connectedAccount))
           .limit(1);
         if (!vendor) break;
+        const vendorRow = vendor.vendors;
 
         const [existing] = await db
           .select()
@@ -132,25 +164,53 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
           .limit(1);
 
         const status = event.type === "payout.paid" ? "paid" : "failed";
+        const arrivalDate = payout.arrival_date ? new Date(payout.arrival_date * 1000) : null;
         if (existing) {
           await db
             .update(payouts)
             .set({
               status,
-              arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000) : null,
+              arrivalDate,
               failureReason: payout.failure_message ?? null,
             })
             .where(eq(payouts.id, existing.id));
         } else {
           await db.insert(payouts).values({
-            vendorId: vendor.id,
+            vendorId: vendorRow.id,
             stripePayoutId: payout.id,
             amount: payout.amount,
             currency: payout.currency.toUpperCase(),
             status,
-            arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000) : null,
+            arrivalDate,
             failureReason: payout.failure_message ?? null,
           });
+        }
+
+        // Notify the vendor
+        if (vendorRow.contactEmail) {
+          const firstName = vendorRow.businessName.split(/\s/)[0];
+          const amountFormatted = `$${(payout.amount / 100).toFixed(2)}`;
+          if (status === "paid") {
+            await sendEmail({
+              to: vendorRow.contactEmail,
+              templateSlug: "vendor_payout_sent",
+              data: {
+                firstName,
+                amountFormatted,
+                arrivalDate: arrivalDate ? arrivalDate.toISOString().split("T")[0] : "soon",
+              },
+            });
+          } else {
+            await sendEmail({
+              to: vendorRow.contactEmail,
+              templateSlug: "vendor_payout_failed",
+              data: {
+                firstName,
+                amountFormatted,
+                failureReason: payout.failure_message ?? "Unknown reason",
+              },
+            });
+          }
         }
         break;
       }
@@ -205,6 +265,29 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
             .update(bookings)
             .set({ status: "refunded", updatedAt: new Date() })
             .where(eq(bookings.id, payment.bookingId));
+        }
+
+        // Notify customer of refund
+        const [refundedBooking] = await db
+          .select()
+          .from(bookings)
+          .where(eq(bookings.id, payment.bookingId))
+          .limit(1);
+        if (refundedBooking) {
+          const customer = await storage.getUserById(refundedBooking.customerId);
+          if (customer?.email) {
+            const firstName = (customer.fullName ?? customer.email).split(/[\s@]/)[0];
+            await sendEmail({
+              to: customer.email,
+              templateSlug: "refund_issued",
+              data: {
+                firstName,
+                amountFormatted: `$${(refundedTotal / 100).toFixed(2)}`,
+                confirmationCode:
+                  refundedBooking.confirmationCode ?? refundedBooking.id.slice(0, 8),
+              },
+            });
+          }
         }
         break;
       }
@@ -279,6 +362,30 @@ async function processEvent(event: Stripe.Event): Promise<{ ok: boolean; error?:
               .update(payments)
               .set({ status: "disputed" })
               .where(eq(payments.id, paymentId));
+          }
+
+          // Notify vendor of new dispute (only on creation event)
+          if (event.type === "charge.dispute.created" && vendorId) {
+            const vendorRow = await storage.getVendorById(vendorId);
+            if (vendorRow?.contactEmail) {
+              const firstName = vendorRow.businessName.split(/\s/)[0];
+              const [bk] = bookingId
+                ? await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1)
+                : [undefined];
+              await sendEmail({
+                to: vendorRow.contactEmail,
+                templateSlug: "dispute_opened",
+                data: {
+                  firstName,
+                  confirmationCode: bk?.confirmationCode ?? bookingId?.slice(0, 8) ?? "—",
+                  amountFormatted: `$${(dispute.amount / 100).toFixed(2)}`,
+                  reason: dispute.reason,
+                  evidenceDueBy: evidenceDueBy
+                    ? evidenceDueBy.toISOString().split("T")[0]
+                    : "as soon as possible",
+                },
+              });
+            }
           }
         }
         break;
