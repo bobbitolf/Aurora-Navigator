@@ -88,7 +88,7 @@ export function StateDemandPulse() {
       <View style={styles.filterRow}>
         {(["all", "hot", "available"] as Filter[]).map((f) => {
           const active = filter === f;
-          const label = f === "all" ? "All" : f === "hot" ? "Hot 🔥" : "Wide open";
+          const label = f === "all" ? "All" : f === "hot" ? "Hot" : "Wide open";
           return (
             <AnimatedPressable
               key={f}

@@ -33,6 +33,10 @@ function formatCurrency(n: number) {
   return n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 }
 
+function formatCurrencyDetailed(n: number) {
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 interface StepperProps {
   label: string;
   value: number;
@@ -202,7 +206,7 @@ function BreakdownRow({ label, value, dim }: { label: string; value: number; dim
   return (
     <View style={styles.brkRow}>
       <Text style={[styles.brkLabel, dim && { color: Colors.frost }]}>{label}</Text>
-      <Text style={styles.brkValue}>${formatCurrency(value)}</Text>
+      <Text style={styles.brkValue}>${formatCurrencyDetailed(value)}</Text>
     </View>
   );
 }
